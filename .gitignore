@@ -1,0 +1,8 @@
+# Local secrets (ios-test-app-spec.md §2)
+Config/Secrets.xcconfig
+
+# Xcode
+xcuserdata/
+DerivedData/
+build/
+.DS_Store

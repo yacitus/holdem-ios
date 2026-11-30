@@ -1,0 +1,9 @@
+// Settings shared by every configuration. Nothing secret goes in here.
+// See ios-test-app-spec.md §2.
+
+// "//" starts a comment in .xcconfig files, so "$()" splits the slashes.
+API_BASE_URL = https:/$()/api-staging.holdemclose.online/v1
+
+// Staging's debug attestation key for the Simulator. Empty unless a Debug
+// build includes Secrets.xcconfig.
+ATTESTATION_DEBUG_KEY =

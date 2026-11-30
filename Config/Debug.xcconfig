@@ -1,0 +1,9 @@
+#include "Shared.xcconfig"
+
+// Development builds get development-environment App Attest keys, which
+// staging accepts (IOS_ALLOW_DEVELOPMENT_ATTESTATION=true).
+APP_ATTEST_ENVIRONMENT = development
+
+// Local, git-ignored file holding ATTESTATION_DEBUG_KEY. Copy
+// Secrets.xcconfig.example to Secrets.xcconfig and fill it in.
+#include? "Secrets.xcconfig"

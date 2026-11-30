@@ -1,0 +1,8 @@
+#include "Shared.xcconfig"
+
+// TestFlight and release builds use production App Attest keys.
+APP_ATTEST_ENVIRONMENT = production
+
+// Release builds must never contain the debug key, so Secrets.xcconfig is
+// deliberately not included here. The "Check Attestation Debug Key" build
+// phase fails the build if ATTESTATION_DEBUG_KEY is set anyway.

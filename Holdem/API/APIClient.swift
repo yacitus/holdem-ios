@@ -1,0 +1,236 @@
+import Foundation
+
+/// Why the app's session ended without the user asking (spec §6).
+nonisolated enum SessionEndReason: Sendable {
+    /// `401 refresh_token_invalid`: the refresh token is unknown, expired, revoked, or reused.
+    case refreshTokenInvalid
+    /// `401 unauthenticated` on a signed-in request: the session was revoked.
+    case revoked
+}
+
+/// Does every API request (spec §4). Adds the attestation token and access
+/// token, renews them when needed, and retries once after
+/// `attestation_invalid` or `token_expired`.
+///
+/// Being an actor means only one token refresh runs at a time: callers that
+/// need one while it's in progress wait for the same result.
+actor APIClient {
+    let attestation: AttestationManager
+    private let transport: HTTPTransport
+    private let keychain: KeychainStore
+
+    private var session: Session?
+    private var refreshTask: Task<Session, Error>?
+    private var sessionEndedHandler: (@Sendable (SessionEndReason) async -> Void)?
+
+    /// Renew the access token if it expires within this many seconds.
+    private let accessTokenMargin: TimeInterval = 30
+    /// A refresh that got no response may be retried only within this window (API §3.1).
+    private let refreshRetryWindow: TimeInterval = 30
+
+    init(transport: HTTPTransport, attestation: AttestationManager, keychain: KeychainStore) {
+        self.transport = transport
+        self.attestation = attestation
+        self.keychain = keychain
+        self.session = keychain.load(Session.self, from: .session)
+    }
+
+    func setSessionEndedHandler(_ handler: @escaping @Sendable (SessionEndReason) async -> Void) {
+        sessionEndedHandler = handler
+    }
+
+    var hasSession: Bool { session != nil }
+
+    var currentSession: Session? { session }
+
+    // MARK: - Accounts and authentication (API §4)
+
+    func register(email: String, password: String, username: String) async throws -> AuthResponse {
+        let endpoint = try Endpoint(.post, "/auth/register",
+                                    body: RegisterRequest(email: email, password: password, username: username))
+        let response = try await send(endpoint).decode(AuthResponse.self)
+        try store(response.session)
+        return response
+    }
+
+    func login(email: String, password: String) async throws -> AuthResponse {
+        let endpoint = try Endpoint(.post, "/auth/login", body: LoginRequest(email: email, password: password))
+        let response = try await send(endpoint).decode(AuthResponse.self)
+        try store(response.session)
+        return response
+    }
+
+    /// `POST /auth/logout`. Stored tokens are cleared whatever happens, so the
+    /// app never stays half signed in (spec §3.4).
+    func logout(allSessions: Bool) async throws {
+        defer { clearSession() }
+        guard session != nil else { return }
+        let endpoint = try Endpoint(.post, "/auth/logout", body: LogoutRequest(allSessions: allSessions),
+                                    auth: .required, idempotencyKey: UUID().uuidString)
+        _ = try await send(endpoint)
+    }
+
+    func requestPasswordReset(email: String) async throws {
+        _ = try await send(try Endpoint(.post, "/auth/password-reset", body: PasswordResetRequest(email: email)))
+    }
+
+    /// On `204` the server has revoked every session, so stored tokens are cleared.
+    func confirmPasswordReset(token: String, newPassword: String) async throws {
+        _ = try await send(try Endpoint(.post, "/auth/password-reset/confirm",
+                                        body: PasswordResetConfirmRequest(token: token, newPassword: newPassword)))
+        clearSession()
+    }
+
+    // MARK: - Profile (API §5)
+
+    func me() async throws -> Profile {
+        try await send(Endpoint(.get, "/me", auth: .required)).decode(Profile.self)
+    }
+
+    /// `PATCH /me`. Each call is a new user action, so it gets a new idempotency key.
+    func updateUsername(_ username: String) async throws -> Profile {
+        let endpoint = try Endpoint(.patch, "/me", body: UpdateProfileRequest(username: username),
+                                    auth: .required, idempotencyKey: UUID().uuidString)
+        return try await send(endpoint).decode(Profile.self)
+    }
+
+    /// `GET /users/{id}`, decoded loosely so the app can show exactly which fields came back.
+    func publicProfile(userId: String) async throws -> [String: JSONValue] {
+        let allowed = CharacterSet.urlPathAllowed.subtracting(CharacterSet(charactersIn: "/"))
+        let id = userId.addingPercentEncoding(withAllowedCharacters: allowed) ?? userId
+        return try await send(Endpoint(.get, "/users/\(id)", auth: .required)).decode([String: JSONValue].self)
+    }
+
+    /// `GET /me` with no `X-App-Attestation` header and no retries, to check
+    /// that the server answers `401 attestation_required` (spec §3.5).
+    func sendMeWithoutAttestation() async throws -> HTTPResult {
+        try await transport.send(Endpoint(.get, "/me", auth: .required, attestation: .omitted),
+                                 attestationToken: nil, accessToken: session?.accessToken)
+    }
+
+    // MARK: - Stored state
+
+    func clearSession() {
+        session = nil
+        keychain.delete(.session)
+    }
+
+    /// Deletes tokens, the attestation key ID, and the attestation token (spec §3.6).
+    func clearAllStoredState() async {
+        clearSession()
+        await attestation.clearAll()
+    }
+
+    private func store(_ newSession: Session) throws {
+        session = newSession
+        do {
+            try keychain.save(newSession, to: .session)
+        } catch {
+            throw APIError.local("Couldn't save the session in the Keychain: \(error)")
+        }
+    }
+
+    private func endSession(_ reason: SessionEndReason) async {
+        clearSession()
+        await sessionEndedHandler?(reason)
+    }
+
+    // MARK: - Request flow (spec §4)
+
+    func send(_ endpoint: Endpoint) async throws -> HTTPResult {
+        var renewedAttestation = false
+        var refreshedToken = false
+        var inProgressRetries = 0
+
+        while true {
+            // 1. An attestation token that doesn't expire in the next 60 seconds.
+            let attestationToken = endpoint.attestation == .required ? try await attestation.validToken() : nil
+            // 2. An access token that doesn't expire in the next 30 seconds.
+            let accessToken = endpoint.auth == .required ? try await validAccessToken() : nil
+
+            do {
+                // 3. Send the request.
+                return try await transport.send(endpoint, attestationToken: attestationToken, accessToken: accessToken)
+            } catch APIError.server(let error) {
+                switch error.code {
+                case "attestation_invalid" where endpoint.attestation == .required && !renewedAttestation:
+                    // 4. Get a new attestation token and retry once.
+                    renewedAttestation = true
+                    await attestation.discardToken(ifEqualTo: attestationToken)
+                case "token_expired" where endpoint.auth == .required && !refreshedToken:
+                    // 5. Refresh and retry once.
+                    refreshedToken = true
+                    _ = try await refreshSession(replacing: accessToken)
+                case "unauthenticated" where endpoint.auth == .required:
+                    await endSession(.revoked)
+                    throw APIError.server(error)
+                case "request_in_progress" where endpoint.idempotencyKey != nil && inProgressRetries < 3:
+                    // Retry after Retry-After with the same idempotency key (spec §7).
+                    inProgressRetries += 1
+                    try await Task.sleep(for: .seconds(min(error.retryAfter ?? 1, 5)))
+                default:
+                    // 6. Anything else goes to the caller.
+                    throw APIError.server(error)
+                }
+            }
+        }
+    }
+
+    private func validAccessToken() async throws -> String {
+        guard let current = session else { throw APIError.notSignedIn }
+        if current.accessTokenExpiresAt.timeIntervalSinceNow > accessTokenMargin {
+            return current.accessToken
+        }
+        return try await refreshSession(replacing: nil).accessToken
+    }
+
+    /// Refreshes the session, or waits for a refresh that's already running.
+    ///
+    /// - Parameter staleAccessToken: the access token the server rejected. If
+    ///   another caller has already replaced it, there's no need to refresh again.
+    private func refreshSession(replacing staleAccessToken: String?) async throws -> Session {
+        if let refreshTask {
+            return try await refreshTask.value
+        }
+        guard let current = session else { throw APIError.notSignedIn }
+        if let staleAccessToken, current.accessToken != staleAccessToken,
+           current.accessTokenExpiresAt.timeIntervalSinceNow > accessTokenMargin {
+            return current
+        }
+
+        let task = Task { try await self.performRefresh(using: current.refreshToken) }
+        refreshTask = task
+        defer { refreshTask = nil }
+        return try await task.value
+    }
+
+    private func performRefresh(using refreshToken: String) async throws -> Session {
+        let endpoint = try Endpoint(.post, "/auth/refresh", body: RefreshRequest(refreshToken: refreshToken))
+        let started = Date()
+        var retriedAfterNetworkFailure = false
+
+        while true {
+            do {
+                // `send` handles attestation renewal. The server checks
+                // attestation before the refresh token, so that retry doesn't
+                // use up the refresh token.
+                let response = try await send(endpoint).decode(AuthResponse.self)
+                // Replace both tokens at once; the old refresh token no longer works.
+                try store(response.session)
+                return response.session
+            } catch APIError.network(let description) {
+                // No response: the server may have rotated the token and the
+                // answer was lost. Sending the same token again is safe once,
+                // within 30 seconds (API §3.1). Later, it would revoke the session.
+                guard !retriedAfterNetworkFailure,
+                      Date().timeIntervalSince(started) < refreshRetryWindow else {
+                    throw APIError.network(description)
+                }
+                retriedAfterNetworkFailure = true
+            } catch APIError.server(let error) where error.code == "refresh_token_invalid" {
+                await endSession(.refreshTokenInvalid)
+                throw APIError.server(error)
+            }
+        }
+    }
+}
