@@ -69,6 +69,50 @@ nonisolated struct UpdateProfileRequest: Encodable, Sendable {
     let username: String
 }
 
+// MARK: Sign in with Apple and sign-in methods (API §4.4, §5.6)
+
+/// `GET /auth/nonce`: single use, valid for 10 minutes.
+nonisolated struct AuthNonce: Decodable, Sendable {
+    let nonce: String
+    let expiresAt: Date
+}
+
+/// What Sign in with Apple returned, plus the nonce it was run with. Kept so
+/// the same request can be sent again after `422 username_required`.
+nonisolated struct AppleCredential: Sendable {
+    let identityToken: String
+    let authorizationCode: String?
+    let nonce: String
+    /// Only present the first time the user signs in to this app with Apple.
+    let email: String?
+}
+
+/// Body of `POST /auth/apple` and, without `username`, `POST /me/identities/apple`.
+nonisolated struct ProviderSignInRequest: Encodable, Sendable {
+    let identityToken: String
+    let nonce: String
+    let authorizationCode: String?
+    let username: String?
+}
+
+/// One sign-in method linked to the account.
+nonisolated struct Identity: Decodable, Sendable, Identifiable, Equatable {
+    let provider: String
+    let email: String?
+    let linkedAt: Date?
+
+    var id: String { provider }
+}
+
+nonisolated struct IdentityList: Decodable, Sendable {
+    let items: [Identity]
+}
+
+nonisolated struct AddPasswordRequest: Encodable, Sendable {
+    let email: String
+    let password: String
+}
+
 // MARK: Attestation (API §4.1)
 
 nonisolated struct AttestationChallenge: Decodable, Sendable {

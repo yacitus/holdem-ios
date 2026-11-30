@@ -81,6 +81,61 @@ actor APIClient {
         clearSession()
     }
 
+    // MARK: - Sign in with Apple (API §4.4)
+
+    /// `GET /auth/nonce`. Single use; a `422 username_required` answer doesn't use it up.
+    func authNonce() async throws -> AuthNonce {
+        try await send(Endpoint(.get, "/auth/nonce")).decode(AuthNonce.self)
+    }
+
+    /// `POST /auth/apple`. Leave `username` out on the first try; after
+    /// `422 username_required`, send the same credential again with one.
+    func signInWithApple(_ credential: AppleCredential, username: String? = nil) async throws -> AuthResponse {
+        let body = ProviderSignInRequest(identityToken: credential.identityToken, nonce: credential.nonce,
+                                         authorizationCode: credential.authorizationCode, username: username)
+        let response = try await send(try Endpoint(.post, "/auth/apple", body: body)).decode(AuthResponse.self)
+        try store(response.session)
+        return response
+    }
+
+    // MARK: - Sign-in methods and account deletion (API §5.6, §5.7)
+
+    func identities() async throws -> [Identity] {
+        try await send(Endpoint(.get, "/me/identities", auth: .required)).decode(IdentityList.self).items
+    }
+
+    /// `POST /me/identities/apple`. The credential needs a fresh nonce.
+    func linkApple(_ credential: AppleCredential) async throws -> Identity {
+        let body = ProviderSignInRequest(identityToken: credential.identityToken, nonce: credential.nonce,
+                                         authorizationCode: credential.authorizationCode, username: nil)
+        let endpoint = try Endpoint(.post, "/me/identities/apple", body: body,
+                                    auth: .required, idempotencyKey: UUID().uuidString)
+        return try await send(endpoint).decode(Identity.self)
+    }
+
+    /// `POST /me/identities/password`, for accounts created with Apple.
+    func addPassword(email: String, password: String) async throws -> Identity {
+        let endpoint = try Endpoint(.post, "/me/identities/password",
+                                    body: AddPasswordRequest(email: email, password: password),
+                                    auth: .required, idempotencyKey: UUID().uuidString)
+        return try await send(endpoint).decode(Identity.self)
+    }
+
+    /// `DELETE /me/identities/{provider}`. Unlinking Apple also revokes the
+    /// user's Apple authorization on the server.
+    func unlinkIdentity(provider: String) async throws {
+        let allowed = CharacterSet.urlPathAllowed.subtracting(CharacterSet(charactersIn: "/"))
+        let name = provider.addingPercentEncoding(withAllowedCharacters: allowed) ?? provider
+        _ = try await send(Endpoint(.delete, "/me/identities/\(name)",
+                                    auth: .required, idempotencyKey: UUID().uuidString))
+    }
+
+    /// `DELETE /me`. On `202` every session is revoked, so stored tokens are cleared.
+    func deleteAccount() async throws {
+        _ = try await send(Endpoint(.delete, "/me", auth: .required, idempotencyKey: UUID().uuidString))
+        clearSession()
+    }
+
     // MARK: - Profile (API §5)
 
     func me() async throws -> Profile {

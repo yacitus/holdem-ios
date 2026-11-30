@@ -29,6 +29,7 @@ struct LoginView: View {
                 }
                 .disabled(email.isEmpty || password.isEmpty)
             }
+            AppleSignInSection()
             Section {
                 NavigationLink("Create an account") { RegisterView() }
                 NavigationLink("Forgot password?") { PasswordResetView() }

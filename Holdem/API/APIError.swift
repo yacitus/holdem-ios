@@ -102,6 +102,21 @@ nonisolated enum APIError: Error, Sendable {
         case "client_upgrade_required":
             let minimum = error.details?["minimumVersion"]?.displayText
             return "Please update the app." + (minimum.map { " The minimum version is \($0)." } ?? "")
+        case "service_unavailable" where error.details?["provider"] != nil:
+            let provider = error.details?["provider"]?.stringValue == "apple" ? "Apple" : "this provider"
+            return "Signing in with \(provider) isn't available right now.\(wait)"
+        case "account_exists_for_email":
+            return "An account with this email already exists. Log in with your password, then link Apple under Sign-in methods."
+        case "identity_token_invalid":
+            return "Apple's sign-in couldn't be verified. Try again."
+        case "nonce_invalid":
+            return "This sign-in attempt has expired or was already used. Start again."
+        case "identity_already_linked":
+            return "This Apple ID is already linked to another account."
+        case "provider_already_linked":
+            return "This account already has a sign-in method of that kind. Unlink it first."
+        case "last_identity":
+            return "You can't remove your only sign-in method."
         case "internal_error", "service_unavailable":
             return "Something went wrong. Try again."
         case "attestation_unavailable":

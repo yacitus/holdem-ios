@@ -18,7 +18,18 @@ references like "API §4.1" point to `poker-api.md` there.
    ```
    Until then, real attestations get `503 attestation_unavailable` with reason
    `ios_not_configured`.
-3. For the Simulator, where App Attest isn't supported, copy
+3. For Sign in with Apple (Phase 3), the entitlement is also in
+   `Config/Holdem.entitlements`; make sure the app ID has the **Sign in with
+   Apple** capability in your developer account. Staging must list the bundle
+   ID as an Apple client ID; otherwise `/auth/apple` answers
+   `503 service_unavailable`:
+   ```sh
+   fly secrets set APPLE_CLIENT_IDS=online.holdemclose.app -a poker-server-staging
+   ```
+   Revoking Apple authorization on unlink or account deletion also needs
+   `APPLE_TEAM_ID`, `APPLE_KEY_ID`, and `APPLE_PRIVATE_KEY` (see the server's
+   README).
+4. For the Simulator, where App Attest isn't supported, copy
    `Config/Secrets.xcconfig.example` to `Config/Secrets.xcconfig` (git-ignored)
    and fill in staging's debug key. Only Debug builds read it, and the
    **Check Attestation Debug Key** build phase fails any other build that has

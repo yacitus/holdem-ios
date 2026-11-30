@@ -12,6 +12,8 @@ struct ProfileView: View {
     @State private var lookupRunner = RequestRunner()
     @State private var lookupResult: [String: JSONValue]?
     @State private var logoutRunner = RequestRunner()
+    @State private var deleteRunner = RequestRunner()
+    @State private var confirmDelete = false
 
     var body: some View {
         List {
@@ -87,6 +89,10 @@ struct ProfileView: View {
             }
 
             Section {
+                NavigationLink("Sign-in methods") { SignInMethodsView() }
+            }
+
+            Section {
                 ActionButton(title: "Log out", role: .destructive, isRunning: logoutRunner.isRunning) {
                     Task { await logOut(allSessions: false) }
                 }
@@ -97,10 +103,29 @@ struct ProfileView: View {
                     ErrorBanner(error: error)
                 }
             }
+
+            Section {
+                ActionButton(title: "Delete account", role: .destructive, isRunning: deleteRunner.isRunning) {
+                    confirmDelete = true
+                }
+                if let error = deleteRunner.error {
+                    ErrorBanner(error: error)
+                }
+            } footer: {
+                Text("If Apple is linked, the server also revokes this app's access to the Apple ID.")
+            }
         }
         .navigationTitle(model.profile?.username ?? "Profile")
         .refreshable { await load() }
         .task { await load() }
+        .confirmationDialog("Delete your account?", isPresented: $confirmDelete, titleVisibility: .visible) {
+            Button("Delete account", role: .destructive) {
+                Task { await deleteAccount() }
+            }
+        } message: {
+            // API §5.7: the app must warn that unspent chips are forfeited.
+            Text("This can't be undone. All your chips, including chips you bought, will be lost.")
+        }
     }
 
     private func load() async {
@@ -123,6 +148,13 @@ struct ProfileView: View {
         lookupResult = nil
         await lookupRunner.run {
             lookupResult = try await model.client.publicProfile(userId: lookupId.trimmingCharacters(in: .whitespaces))
+        }
+    }
+
+    private func deleteAccount() async {
+        await deleteRunner.run {
+            try await model.client.deleteAccount()
+            model.signedOut(notice: "Your account was deleted.")
         }
     }
 
