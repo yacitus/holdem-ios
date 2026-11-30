@@ -70,7 +70,8 @@ Do these once before testing.
   attest a key, so don't repeat them more than you need to.
 - **Use a new email and username for each registration**, for example
   `you+u1-20261201@example.com` and `tester_u1_1201`. Usernames must be 3–20
-  letters, numbers, and underscores.
+  letters, numbers, and underscores; letters can be from any one script, and
+  Chinese, Japanese, and Korean characters count as 2.
 
 ---
 

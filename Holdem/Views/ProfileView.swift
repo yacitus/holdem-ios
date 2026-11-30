@@ -49,6 +49,7 @@ struct ProfileView: View {
                 TextField("New username", text: $newUsername)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
+                FieldHint(text: UsernameRules.hint, satisfied: UsernameRules.looksValid(newUsername))
                 FieldError(message: usernameRunner.fieldErrors["username"])
                 ActionButton(title: "Save", isRunning: usernameRunner.isRunning) {
                     Task { await saveUsername() }

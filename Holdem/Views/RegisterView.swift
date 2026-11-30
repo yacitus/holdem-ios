@@ -8,10 +8,6 @@ struct RegisterView: View {
     @State private var username = ""
     @State private var runner = RequestRunner()
 
-    private var usernameLooksValid: Bool {
-        (3...20).contains(username.count) && username.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "_") }
-    }
-
     var body: some View {
         Form {
             Section("Email") {
@@ -32,7 +28,7 @@ struct RegisterView: View {
                     .textContentType(.nickname)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
-                FieldHint(text: "3–20 letters, numbers, and underscores", satisfied: usernameLooksValid)
+                FieldHint(text: UsernameRules.hint, satisfied: UsernameRules.looksValid(username))
                 FieldError(message: runner.fieldErrors["username"])
             }
             if let error = runner.error {
