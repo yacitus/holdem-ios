@@ -54,9 +54,18 @@ server events, for checking the table's layout without a live game. It's
 compiled only in Debug builds.
 
 - In Xcode, open the file to see the scenarios in the canvas.
-- In the Simulator, launch a Debug build with `-tablePreview <scenario>`,
-  where the scenario is `preflop`, `flop`, `showdown`, or `out`. Add
-  `-button <seat>` to move the dealer button (the user is seat 2):
+- In the Simulator, launch a Debug build with `-tablePreview <scenario>`.
+  Add `-button <seat>` to move the dealer button (the user is seat 2):
   ```sh
   xcrun simctl launch booted online.holdemclose.app -tablePreview showdown -button 2
   ```
+
+| Scenario | What it shows |
+|---|---|
+| `preflop` | Bets out, and the user to act (the action bar shows). The default. |
+| `flop` | The flop, with a bot to act. |
+| `river` | All five cards out, with bets on them and a bot to act. |
+| `showdown` | The full board, revealed cards, and the result. |
+| `out` | The user knocked out, and the next hand dealt without them. |
+| `headsup` | Two players left: the button also posts the small blind, so its seat has both markers. |
+| `bigbets` | A four-digit bet at every seat, the widest a bet can be. |

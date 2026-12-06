@@ -1,0 +1,228 @@
+#if DEBUG
+import SwiftUI
+
+// Sample tables for checking the table's layout without a live game. Debug
+// builds only: Release (and TestFlight) builds don't contain this file's code.
+//
+// Each scenario is built by applying server events (API §10.5) to a
+// `TableState`, so it also exercises the event handling.
+//
+// - In Xcode: the #Previews at the bottom show in the canvas.
+// - In the Simulator: launch with `-tablePreview <scenario>`, optionally with
+//   `-button <seat>` to move the dealer button, e.g.
+//   `xcrun simctl launch booted online.holdemclose.app -tablePreview showdown -button 2`
+
+enum TablePreview {
+    enum Scenario: String, CaseIterable {
+        /// Pre-flop, with bets out and the user to act (the action bar shows).
+        case preflop
+        /// The flop, with a bot to act.
+        case flop
+        /// The river: all five cards out, with bets on it and a bot to act.
+        case river
+        /// A showdown: the board, revealed cards, and the result.
+        case showdown
+        /// The user has been eliminated while the game goes on.
+        case out
+        /// Two players left: the button (`-button`) also posts the small
+        /// blind, so it has two markers. The other player is the user, or
+        /// seat 0 if the user has the button.
+        case headsup
+        /// Every seat has a four-digit bet, the widest a bet can be.
+        case bigbets
+    }
+
+    /// The scenario from the launch arguments, if the app was launched with `-tablePreview`.
+    static var launchScenario: (Scenario, button: Int)? {
+        let args = ProcessInfo.processInfo.arguments
+        guard let index = args.firstIndex(of: "-tablePreview") else { return nil }
+        let scenario = args.dropFirst(index + 1).first.flatMap(Scenario.init(rawValue:)) ?? .preflop
+        let button = args.firstIndex(of: "-button").flatMap { Int(args.dropFirst($0 + 1).first ?? "") } ?? 4
+        return (scenario, button)
+    }
+
+    static func table(_ scenario: Scenario, button: Int = 4) -> TableState {
+        var table = TableState(gameId: "gme_preview", yourSeat: 2)
+        let sb = (button + 1) % 5, bb = (button + 2) % 5
+        var events = [
+            #"{"type":"game.snapshot","gameId":"gme_preview","data":{"gameId":"gme_preview","gameTypeId":"gt_test_bots","status":"in_progress","seq":1,"blinds":{"level":1,"smallBlind":10,"bigBlind":20},"seats":[{"seat":0,"username":"bot_a","stack":1000,"status":"active"},{"seat":1,"username":"bot_b","stack":1000,"status":"active"},{"seat":2,"username":"You","stack":1000,"status":"active"},{"seat":3,"username":"bot_c","stack":1000,"status":"active"},{"seat":4,"username":"bot_d","stack":1000,"status":"active"}],"yourSeat":2,"hand":null,"standings":null}}"#,
+            #"{"type":"hand.started","seq":2,"data":{"handNumber":1,"buttonSeat":\#(button),"smallBlindSeat":\#(sb),"bigBlindSeat":\#(bb),"smallBlind":10,"bigBlind":20,"stacks":{"0":1000,"1":1000,"2":1000,"3":1000,"4":1000}}}"#,
+            #"{"type":"blinds.posted","seq":3,"data":{"posts":[{"seat":\#(sb),"type":"small_blind","amount":10},{"seat":\#(bb),"type":"big_blind","amount":20}],"pot":30}}"#,
+            #"{"type":"cards.dealt","seq":4,"data":{"holeCards":["As","Kd"],"seatsDealt":[0,1,2,3,4]}}"#,
+        ]
+        // Who acts depends on the button, so the bets go to "the other seats".
+        let others = (1...4).map { (button + 2 + $0) % 5 }.filter { $0 != 2 }
+        let deadline = Date.now.addingTimeInterval(14)
+        let deadlineText = JSONCoding.formatDate(deadline)
+
+        if scenario == .headsup {
+            let other = button == 2 ? 0 : 2
+            events = [
+                headsUpSnapshot(players: [button, other]),
+                #"{"type":"hand.started","seq":2,"data":{"handNumber":31,"buttonSeat":\#(button),"smallBlindSeat":\#(button),"bigBlindSeat":\#(other),"smallBlind":40,"bigBlind":80,"stacks":{"\#(button)":2500,"\#(other)":2500}}}"#,
+                #"{"type":"blinds.posted","seq":3,"data":{"posts":[{"seat":\#(button),"type":"small_blind","amount":40},{"seat":\#(other),"type":"big_blind","amount":80}],"pot":120}}"#,
+                #"{"type":"cards.dealt","seq":4,"data":{"holeCards":["Qh","Qc"],"seatsDealt":[\#(min(button, other)),\#(max(button, other))]}}"#,
+            ]
+        }
+
+        switch scenario {
+        case .headsup:
+            break
+        case .bigbets:
+            // Not a real hand (the stacks don't add up), just the widest bets.
+            for (offset, seat) in ([2] + others).enumerated() {
+                events.append(acted(seat, offset == 0 ? "bet" : "raise", bet: 1000 + offset * 100, stack: 0, pot: 5000))
+            }
+        case .preflop:
+            events += [
+                acted(others[0], "raise", bet: 60, stack: 940, pot: 90),
+                acted(others[1], "fold", bet: 0, stack: 1000, pot: 90),
+                #"{"type":"action.required","seq":100,"data":{"seat":2,"actionId":"act_1_2","deadline":"\#(deadlineText)","timeoutAction":"fold","legalActions":{"toCall":60,"actions":[{"action":"fold"},{"action":"call","amount":60},{"action":"raise","min":100,"max":1000},{"action":"all_in","amount":1000}]}}}"#,
+            ]
+        case .flop:
+            events += [
+                acted(others[0], "call", bet: 20, stack: 980, pot: 50),
+                acted(2, "call", bet: 20, stack: 980, pot: 70),
+                acted(others[1], "fold", bet: 0, stack: 1000, pot: 70),
+                #"{"type":"street.dealt","seq":100,"data":{"street":"flop","cards":["Jh","7c","2d"],"board":["Jh","7c","2d"]}}"#,
+                acted(others[2], "bet", bet: 40, stack: 940, pot: 110),
+                #"{"type":"action.required","seq":102,"data":{"seat":\#(others[0]),"actionId":"act_1_6","deadline":"\#(deadlineText)","timeoutAction":"fold"}}"#,
+            ]
+        case .river:
+            events += [
+                acted(others[0], "call", bet: 20, stack: 980, pot: 50),
+                acted(2, "call", bet: 20, stack: 980, pot: 70),
+                acted(others[1], "call", bet: 20, stack: 980, pot: 90),
+                acted(others[2], "call", bet: 20, stack: 980, pot: 110),
+                #"{"type":"street.dealt","seq":100,"data":{"street":"flop","cards":["Jh","7c","2d"],"board":["Jh","7c","2d"]}}"#,
+                #"{"type":"street.dealt","seq":101,"data":{"street":"turn","cards":["Qs"],"board":["Jh","7c","2d","Qs"]}}"#,
+                #"{"type":"street.dealt","seq":102,"data":{"street":"river","cards":["Th"],"board":["Jh","7c","2d","Qs","Th"]}}"#,
+                acted(others[0], "bet", bet: 120, stack: 860, pot: 230),
+                acted(2, "call", bet: 120, stack: 860, pot: 350),
+                acted(others[1], "raise", bet: 400, stack: 580, pot: 750),
+                #"{"type":"action.required","seq":110,"data":{"seat":\#(others[2]),"actionId":"act_1_9","deadline":"\#(deadlineText)","timeoutAction":"fold"}}"#,
+            ]
+        case .showdown:
+            events += [
+                acted(others[0], "raise", bet: 60, stack: 940, pot: 90),
+                acted(others[1], "fold", bet: 0, stack: 1000, pot: 90),
+                acted(2, "call", bet: 60, stack: 940, pot: 150),
+                #"{"type":"street.dealt","seq":100,"data":{"street":"flop","cards":["Jh","7c","2d"],"board":["Jh","7c","2d"]}}"#,
+                #"{"type":"street.dealt","seq":101,"data":{"street":"turn","cards":["Qs"],"board":["Jh","7c","2d","Qs"]}}"#,
+                #"{"type":"street.dealt","seq":102,"data":{"street":"river","cards":["Th"],"board":["Jh","7c","2d","Qs","Th"]}}"#,
+                #"{"type":"hands.revealed","seq":103,"data":{"reason":"showdown","hands":[{"seat":\#(others[0]),"holeCards":["Jc","Js"],"bestHand":{"rank":"three_of_a_kind","description":"Three of a Kind, Jacks"}},{"seat":2,"holeCards":["As","Kd"],"bestHand":{"rank":"straight","description":"Straight, Ace High"}}]}}"#,
+                #"{"type":"pot.awarded","seq":104,"data":{"pots":[{"potIndex":0,"amount":150,"winners":[{"seat":2,"amount":150}],"winningHand":"straight"}],"stacks":{"2":1090}}}"#,
+                #"{"type":"hand.ended","seq":105,"data":{"handNumber":1}}"#,
+            ]
+        case .out:
+            // The user busts at the end of hand 1, and hand 2 is dealt without them.
+            // The next seat clockwise that's still playing (not the user's, seat 2).
+            func nextSeat(after seat: Int) -> Int { (seat + 1) % 5 == 2 ? 3 : (seat + 1) % 5 }
+            let nextButton = nextSeat(after: button)
+            let nextSB = nextSeat(after: nextButton)
+            events += [
+                #"{"type":"player.eliminated","seq":100,"data":{"seat":2,"finishPlace":4,"reason":"busted"}}"#,
+                #"{"type":"hand.ended","seq":101,"data":{"handNumber":1}}"#,
+                #"{"type":"hand.started","seq":102,"data":{"handNumber":2,"buttonSeat":\#(nextButton),"smallBlind":10,"bigBlind":20,"stacks":{"0":1000,"1":1000,"3":1000,"4":1000}}}"#,
+                #"{"type":"cards.dealt","seq":103,"data":{"seatsDealt":[0,1,3,4]}}"#,
+                acted(nextSB, "call", bet: 20, stack: 980, pot: 40),
+            ]
+        }
+
+        // Number the events in order, as the server's `seq` would be.
+        for (index, json) in events.enumerated() {
+            let data = Data(json.utf8)
+            guard let envelope = try? JSONCoding.makeDecoder().decode(ServerEnvelope.self, from: data) else {
+                assertionFailure("Bad preview event: \(json)")
+                continue
+            }
+            do { try table.apply(type: envelope.type, data: data) } catch {
+                assertionFailure("Preview event failed: \(envelope.type): \(error)")
+            }
+            table.lastSeq = index + 1
+        }
+        return table
+    }
+
+    /// A snapshot with only `players` still in; the other three are out.
+    private static func headsUpSnapshot(players: [Int]) -> String {
+        var place = 5
+        let seats = (0..<5).map { seat -> String in
+            if players.contains(seat) {
+                return #"{"seat":\#(seat),"username":"bot_\#(seat)","stack":2500,"status":"active"}"#
+            }
+            defer { place -= 1 }
+            return #"{"seat":\#(seat),"username":"bot_\#(seat)","stack":0,"status":"eliminated","finishPlace":\#(place)}"#
+        }
+        return #"{"type":"game.snapshot","data":{"gameId":"gme_preview","gameTypeId":"gt_test_bots","status":"in_progress","seq":1,"blinds":{"level":4,"smallBlind":40,"bigBlind":80},"seats":[\#(seats.joined(separator: ","))],"yourSeat":2,"hand":null,"standings":null}}"#
+    }
+
+    private static func acted(_ seat: Int, _ action: String, bet: Int, stack: Int, pot: Int) -> String {
+        #"{"type":"player.acted","seq":0,"data":{"seat":\#(seat),"action":"\#(action)","streetBet":\#(bet),"stack":\#(stack),"pot":\#(pot)}}"#
+    }
+}
+
+/// A sample table laid out like the Game tab: in a tab view, under a
+/// navigation bar and a status row, above the action bar. Matching the
+/// layout matters, because the table's size decides where things go.
+struct TablePreviewScreen: View {
+    let table: TableState
+    @State private var tab = 1
+
+    var body: some View {
+        TabView(selection: $tab) {
+            Text("Account")
+                .tabItem { Label("Account", systemImage: "person.crop.circle") }
+                .tag(0)
+            NavigationStack {
+                VStack(spacing: 0) {
+                    HStack {
+                        Text("TEST · seed 12345")
+                            .font(.caption.weight(.bold).monospacedDigit())
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 3)
+                            .background(Capsule().fill(Color.orange.opacity(0.25)))
+                        Spacer()
+                        Text("Hand \(table.handNumber ?? 1) · Blinds \(table.smallBlind)/\(table.bigBlind)")
+                            .font(.caption.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                    }
+                    .padding(.horizontal)
+                    .padding(.vertical, 6)
+                    TableView(table: table)
+                        .padding(.horizontal, 8)
+                    // A VStack, not a Group: it keeps its height even when empty, as
+                    // the Game tab's does.
+                    VStack {
+                        if let you = table.yourSeatIfOut {
+                            Text("You're out, in place \(you.finishPlace ?? 0).").font(.headline)
+                        } else if table.isYourTurn, let legal = table.legalActions {
+                            ActionBar(legal: legal, bigBlind: table.bigBlind, isSending: false) { _, _ in }
+                        } else if let toAct = table.toAct {
+                            Text("Waiting for \(table.name(of: toAct.seat))…").foregroundStyle(.secondary)
+                        }
+                    }
+                    .padding()
+                    .frame(minHeight: GameLayout.bottomPanelHeight)
+                }
+                .navigationTitle("Hold 'em")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .topBarTrailing) { Button("Forfeit", role: .destructive) {} }
+                }
+            }
+            .tabItem { Label("Game", systemImage: "suit.spade.fill") }
+            .tag(1)
+        }
+    }
+}
+
+#Preview("Pre-flop, your turn") { TablePreviewScreen(table: TablePreview.table(.preflop)) }
+#Preview("Flop") { TablePreviewScreen(table: TablePreview.table(.flop)) }
+#Preview("River") { TablePreviewScreen(table: TablePreview.table(.river)) }
+#Preview("Showdown") { TablePreviewScreen(table: TablePreview.table(.showdown)) }
+#Preview("You're out") { TablePreviewScreen(table: TablePreview.table(.out)) }
+#Preview("Four-digit bets") { TablePreviewScreen(table: TablePreview.table(.bigbets)) }
+#Preview("Heads-up, your button") { TablePreviewScreen(table: TablePreview.table(.headsup, button: 2)) }
+#Preview("Button on your seat") { TablePreviewScreen(table: TablePreview.table(.preflop, button: 2)) }
+#endif
