@@ -72,7 +72,7 @@ private struct CenterView: View {
                 Text(result)
                     .font(.subheadline.weight(.semibold))
                     .multilineTextAlignment(.center)
-                    .foregroundStyle(.yellow)
+                    .foregroundStyle(.black)
             }
         }
     }

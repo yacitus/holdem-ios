@@ -255,7 +255,7 @@ nonisolated struct TableState: Sendable, Equatable {
                 let verb = winner.seat == yourSeat ? "win" : "wins"
                 var line = "\(name(of: winner.seat)) \(verb) \(winner.amount)"
                 if let hand = seat(winner.seat)?.bestHand ?? pot.winningHand.map(Self.handName) {
-                    line += " (\(hand))"
+                    line += "\n(\(hand))"
                 }
                 lines.append(line)
             }
