@@ -164,7 +164,14 @@ private struct StartErrorView: View {
                 }
             }
         case "not_found":
-            NoticeBanner(text: "Test games aren't available on this server.", systemImage: "xmark.octagon")
+            // Production, or staging with no testers listed (an empty `TEST_GAME_USERS`).
+            VStack(alignment: .leading, spacing: 8) {
+                Label("Test games aren't available on this server. On staging, that means no testers are listed yet: send your user ID to whoever runs staging.",
+                      systemImage: "xmark.octagon")
+                if let userId {
+                    ValueRow(label: "User ID", value: userId, copyable: true)
+                }
+            }
         case "insufficient_chips":
             NoticeBanner(text: "You need 1,000 chips to start a test game.", systemImage: "dollarsign.circle")
         case "in_active_game":
