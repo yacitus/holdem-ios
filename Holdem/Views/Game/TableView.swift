@@ -218,7 +218,9 @@ private struct SeatView: View {
     }
 
     @ViewBuilder private var cards: some View {
-        let shown: [String?]? = if isYou, let own = table.yourHoleCards, seat.status != "folded" {
+        // The app user's own cards stay face up until the next hand starts,
+        // even after they fold (`yourHoleCards` is cleared by `hand.started`).
+        let shown: [String?]? = if isYou, let own = table.yourHoleCards {
             own
         } else if let revealed = seat.revealed {
             revealed
@@ -234,6 +236,8 @@ private struct SeatView: View {
                         .rotationEffect(.degrees(index == 0 ? -6 : 6))
                 }
             }
+            // Dimmed once folded, like the avatar.
+            .opacity(seat.status == "folded" ? 0.6 : 1)
         }
     }
 

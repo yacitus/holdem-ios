@@ -30,6 +30,8 @@ enum TablePreview {
         case headsup
         /// Every seat has a four-digit bet, the widest a bet can be.
         case bigbets
+        /// The user has folded, and the hand goes on to the flop without them.
+        case folded
     }
 
     /// The scenario from the launch arguments, if the app was launched with `-tablePreview`.
@@ -78,6 +80,14 @@ enum TablePreview {
                 acted(others[0], "raise", bet: 60, stack: 940, pot: 90),
                 acted(others[1], "fold", bet: 0, stack: 1000, pot: 90),
                 #"{"type":"action.required","seq":100,"data":{"seat":2,"actionId":"act_1_2","deadline":"\#(deadlineText)","timeoutAction":"fold","legalActions":{"toCall":60,"actions":[{"action":"fold"},{"action":"call","amount":60},{"action":"raise","min":100,"max":1000},{"action":"all_in","amount":1000}]}}}"#,
+            ]
+        case .folded:
+            events += [
+                acted(others[0], "raise", bet: 60, stack: 940, pot: 90),
+                acted(2, "fold", bet: 0, stack: 1000, pot: 90),
+                acted(others[1], "call", bet: 60, stack: 940, pot: 150),
+                #"{"type":"street.dealt","seq":100,"data":{"street":"flop","cards":["Jh","7c","2d"],"board":["Jh","7c","2d"]}}"#,
+                #"{"type":"action.required","seq":101,"data":{"seat":\#(others[0]),"actionId":"act_1_5","deadline":"\#(deadlineText)","timeoutAction":"check"}}"#,
             ]
         case .flop:
             events += [
@@ -223,6 +233,7 @@ struct TablePreviewScreen: View {
 #Preview("River") { TablePreviewScreen(table: TablePreview.table(.river)) }
 #Preview("Showdown") { TablePreviewScreen(table: TablePreview.table(.showdown)) }
 #Preview("You're out") { TablePreviewScreen(table: TablePreview.table(.out)) }
+#Preview("You folded") { TablePreviewScreen(table: TablePreview.table(.folded)) }
 #Preview("Four-digit bets") { TablePreviewScreen(table: TablePreview.table(.bigbets)) }
 #Preview("Heads-up, your button") { TablePreviewScreen(table: TablePreview.table(.headsup, button: 2)) }
 #Preview("Button on your seat") { TablePreviewScreen(table: TablePreview.table(.preflop, button: 2)) }

@@ -69,3 +69,4 @@ compiled only in Debug builds.
 | `out` | The user knocked out, and the next hand dealt without them. |
 | `headsup` | Two players left: the button also posts the small blind, so its seat has both markers. |
 | `bigbets` | A four-digit bet at every seat, the widest a bet can be. |
+| `folded` | The user has folded, and the hand goes on without them. |
