@@ -69,6 +69,13 @@ nonisolated struct UpdateProfileRequest: Encodable, Sendable {
     let username: String
 }
 
+/// `GET /wallet` (API §6.1). `balance` can be negative after a refunded purchase.
+nonisolated struct Wallet: Decodable, Sendable, Equatable {
+    let balance: Int
+    /// Chips held for a queue entry that hasn't started yet.
+    let escrowed: Int
+}
+
 nonisolated struct AvatarResponse: Decodable, Sendable {
     let avatarUrl: String
 }

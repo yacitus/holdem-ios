@@ -94,6 +94,11 @@ actor APIClient {
         return try await send(endpoint).decode(Profile.self)
     }
 
+    /// `GET /wallet`: the user's chips.
+    func wallet() async throws -> Wallet {
+        try await send(Endpoint(.get, "/wallet", auth: .required)).decode(Wallet.self)
+    }
+
     /// `PUT /me/avatar` with the image bytes. Returns the new avatar URL.
     func uploadAvatar(_ image: Data, contentType: String) async throws -> String {
         let endpoint = Endpoint(.put, "/me/avatar", rawBody: image, contentType: contentType,

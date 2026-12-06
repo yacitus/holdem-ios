@@ -6,6 +6,7 @@ struct ProfileView: View {
     @Environment(AppModel.self) private var model
 
     @State private var loadRunner = RequestRunner()
+    @State private var wallet: Wallet?
     @State private var photo: PhotosPickerItem?
     @State private var avatarRunner = RequestRunner()
     @State private var newUsername = ""
@@ -37,6 +38,7 @@ struct ProfileView: View {
 
             Section {
                 ValueRow(label: "Username", value: model.profile?.username ?? "—")
+                ValueRow(label: "Chips", value: chipsText)
             }
 
             Section("Change username") {
@@ -78,9 +80,19 @@ struct ProfileView: View {
         }
     }
 
+    private var chipsText: String {
+        guard let wallet else { return "—" }
+        var text = wallet.balance.formatted()
+        if wallet.escrowed > 0 { text += " (\(wallet.escrowed.formatted()) held)" }
+        return text
+    }
+
     private func load() async {
         await loadRunner.run {
-            model.profile = try await model.client.me()
+            async let profile = model.client.me()
+            async let wallet = model.client.wallet()
+            model.profile = try await profile
+            self.wallet = try await wallet
             model.launchError = nil
         }
     }
