@@ -208,7 +208,8 @@ private struct GameScreen: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                if table.hasEnded || game.forfeitResult != nil {
+                // Once the user is out, the game goes on without them; let them leave.
+                if table.hasEnded || game.forfeitResult != nil || table.yourSeatIfOut != nil {
                     Button("Done") { model.leaveGame() }
                 } else {
                     Button("Forfeit", role: .destructive) { confirmForfeit = true }
@@ -274,6 +275,8 @@ private struct GameScreen: View {
                 Text(forfeitText(result)).font(.headline)
             } else if table.hasEnded {
                 standings
+            } else if let you = table.yourSeatIfOut {
+                Text(outText(you)).font(.headline)
             } else if table.isYourTurn, let legal = table.legalActions {
                 ActionBar(legal: legal, bigBlind: table.bigBlind, isSending: game.sendingAction) { action, amount in
                     game.act(action, amount: amount)
@@ -299,6 +302,11 @@ private struct GameScreen: View {
                 .fontWeight(standing.seat == table.yourSeat ? .bold : .regular)
             }
         }
+    }
+
+    private func outText(_ you: TableSeat) -> String {
+        guard let place = you.finishPlace else { return "You're out of the game." }
+        return "You're out, in place \(place). Tap Done to leave the table."
     }
 
     private func forfeitText(_ result: ForfeitAck) -> String {

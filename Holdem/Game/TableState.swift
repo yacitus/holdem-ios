@@ -54,6 +54,10 @@ nonisolated struct TableState: Sendable, Equatable {
 
     var isYourTurn: Bool { toAct != nil && toAct?.seat == yourSeat && legalActions != nil }
     var hasEnded: Bool { status == "ended" }
+    /// The app user's seat, once they've busted or forfeited.
+    var yourSeatIfOut: TableSeat? {
+        yourSeat.flatMap { seat($0) }.flatMap { $0.isEliminated ? $0 : nil }
+    }
 
     func seat(_ number: Int) -> TableSeat? { seats.first { $0.seat == number } }
 
