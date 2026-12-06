@@ -5,7 +5,7 @@ Section references like "API §4.1" point to `poker-api.md` in the
 poker-server repository.
 
 - **Account:** log in, create an account, reset a password, show and change the avatar and username, and log out.
-- **Game** (Debug builds only): start a test game against four bots
+- **Game** (in every build, TestFlight included): start a test game against four bots
   (`test-games-guide.md` in poker-server) and play it at the table over the
   WebSocket (API §10).
 

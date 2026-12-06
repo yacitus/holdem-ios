@@ -22,12 +22,12 @@ struct RootView: View {
             AccountTab()
                 .tabItem { Label("Account", systemImage: "person.crop.circle") }
                 .tag(AppModel.Tab.account)
-            #if DEBUG
-            // Test games are for test builds only (test games guide §1).
+            // In every build, TestFlight included. The test games guide (§1)
+            // says to leave test games out of release builds, so take this
+            // out or put it behind a flag before an App Store release.
             GameTab()
                 .tabItem { Label("Game", systemImage: "suit.spade.fill") }
                 .tag(AppModel.Tab.game)
-            #endif
         }
         .sheet(item: $model.resetLink) { link in
             NavigationStack {
