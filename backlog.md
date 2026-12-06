@@ -1,1 +1,1 @@
-- if all players except one are all in, deal the remaining cards, with a pause between flop and turn, and a pause between turn and river
+- 

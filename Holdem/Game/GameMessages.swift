@@ -201,6 +201,9 @@ nonisolated struct HandsRevealedEvent: Decodable, Sendable {
         let bestHand: BestHand?
     }
 
+    /// `showdown`, or `all_in` when no more betting is possible and the rest
+    /// of the board is about to be dealt.
+    let reason: String?
     let hands: [Shown]
 }
 

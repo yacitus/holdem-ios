@@ -40,6 +40,21 @@ final class GameSession {
     /// A `resync` is waiting for its `ack`; events after a gap are dropped until then.
     private var resyncInFlight = false
 
+    // All-in run-outs. When no more betting is possible, the server deals the
+    // rest of the board and awards the pot all at once. The app shows it in
+    // steps instead: each street a moment after the one before, then the
+    // result. Nobody can act until the next hand, and the server waits 10
+    // seconds before starting it, so the steps fit.
+    /// Between the revealed hands and each street dealt after them.
+    static let runOutStreetPause: Duration = .seconds(1.5)
+    /// Between the river and the result.
+    static let runOutResultPause: Duration = .seconds(1)
+    /// Set from `hands.revealed` with reason `all_in` until the hand ends.
+    private var inRunOut = false
+    /// Game events received during a run-out and not shown yet, in order.
+    private var heldEvents: [(type: String, data: Data)] = []
+    private var heldEventsTask: Task<Void, Never>?
+
     init(gameId: String, yourSeat: Int?, seed: Int?, client: APIClient) {
         self.gameId = gameId
         self.seed = seed
@@ -58,6 +73,9 @@ final class GameSession {
     /// Closes the socket for good, e.g. when leaving the table or signing out.
     func stop() {
         closedByUs = true
+        heldEventsTask?.cancel()
+        heldEventsTask = nil
+        heldEvents = []
         receiveLoop?.cancel()
         receiveLoop = nil
         task?.cancel(with: .normalClosure, reason: nil)
@@ -192,19 +210,79 @@ final class GameSession {
             }
         }
 
+        if let seq = envelope.seq, envelope.type != "game.snapshot" { table.lastSeq = max(table.lastSeq, seq) }
+
+        // Anything that moves the game on (or replaces the table) means the
+        // run-out is over: show whatever is still held back first.
+        if ["hand.started", "game.started", "game.snapshot", "action.required"].contains(envelope.type) {
+            showHeldEvents()
+        }
+        if inRunOut, envelope.seq != nil {
+            heldEvents.append((envelope.type, data))
+            if heldEventsTask == nil {
+                heldEventsTask = Task { [weak self] in await self?.releaseHeldEvents() }
+            }
+            return
+        }
+
+        apply(type: envelope.type, data: data)
+        if envelope.type == "hands.revealed",
+           (try? JSONCoding.makeDecoder().decode(ServerPayload<HandsRevealedEvent>.self, from: data))?.data.reason == "all_in" {
+            inRunOut = true
+        }
+    }
+
+    #if DEBUG
+    /// Handles a server message as if it came from the socket, for tests.
+    func receiveForTesting(_ text: String) { handle(Data(text.utf8)) }
+    #endif
+
+    /// Applies one game event to the table.
+    private func apply(type: String, data: Data) {
         do {
-            try table.apply(type: envelope.type, data: data)
-            if let seq = envelope.seq { table.lastSeq = max(table.lastSeq, seq) }
-            if envelope.type == "action.required" || envelope.type == "player.acted" { sendingAction = false }
+            try table.apply(type: type, data: data)
+            if type == "action.required" || type == "player.acted" { sendingAction = false }
             // An error about an earlier action (e.g. "That turn is over.") only
             // matters until the user's next turn or the end of the hand.
-            if envelope.type == "hand.ended" || (envelope.type == "action.required" && table.isYourTurn) {
+            if type == "hand.ended" || (type == "action.required" && table.isYourTurn) {
                 actionError = nil
             }
+            if type == "hand.ended" { inRunOut = false }
         } catch {
             // A message the app can't read: get a fresh snapshot instead of guessing.
             resync(from: 0)
         }
+    }
+
+    /// Shows the events held back during a run-out, pausing before each
+    /// street and before the result.
+    private func releaseHeldEvents() async {
+        while let next = heldEvents.first {
+            let pause: Duration? = switch next.type {
+            case "street.dealt": Self.runOutStreetPause
+            case "pot.awarded": Self.runOutResultPause
+            default: nil
+            }
+            if let pause {
+                try? await Task.sleep(for: pause)
+                if Task.isCancelled { return }
+            }
+            // `showHeldEvents()` may have shown everything during the pause.
+            guard !heldEvents.isEmpty else { break }
+            let event = heldEvents.removeFirst()
+            apply(type: event.type, data: event.data)
+        }
+        heldEventsTask = nil
+    }
+
+    /// Shows everything held back right away, and ends the run-out.
+    private func showHeldEvents() {
+        heldEventsTask?.cancel()
+        heldEventsTask = nil
+        let events = heldEvents
+        heldEvents = []
+        for event in events { apply(type: event.type, data: event.data) }
+        inRunOut = false
     }
 
     private func ack(_ envelope: ServerEnvelope, data: Data) {
