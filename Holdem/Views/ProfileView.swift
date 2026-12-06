@@ -9,9 +9,7 @@ struct ProfileView: View {
     @State private var wallet: Wallet?
     @State private var photo: PhotosPickerItem?
     @State private var avatarRunner = RequestRunner()
-    @State private var newUsername = ""
-    @State private var usernameRunner = RequestRunner()
-    @State private var usernameSaved = false
+    @State private var changingUsername = false
     @State private var logoutRunner = RequestRunner()
 
     var body: some View {
@@ -39,24 +37,7 @@ struct ProfileView: View {
             Section {
                 ValueRow(label: "Username", value: model.profile?.username ?? "—")
                 ValueRow(label: "Chips", value: chipsText)
-            }
-
-            Section("Change username") {
-                TextField("New username", text: $newUsername)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                FieldHint(text: UsernameRules.hint, satisfied: UsernameRules.looksValid(newUsername))
-                FieldError(message: usernameRunner.fieldErrors["username"])
-                ActionButton(title: "Save", isRunning: usernameRunner.isRunning) {
-                    Task { await saveUsername() }
-                }
-                .disabled(newUsername.isEmpty)
-                if usernameSaved {
-                    NoticeBanner(text: "Username changed.", systemImage: "checkmark.circle.fill")
-                }
-                if let error = usernameRunner.error, usernameRunner.fieldErrors["username"] == nil {
-                    ErrorBanner(error: error)
-                }
+                Button("Change username") { changingUsername = true }
             }
 
             Section {
@@ -74,6 +55,9 @@ struct ProfileView: View {
         .navigationTitle("Account")
         .refreshable { await load() }
         .task { await load() }
+        .sheet(isPresented: $changingUsername) {
+            NavigationStack { ChangeUsernameView() }
+        }
         .onChange(of: photo) { _, item in
             guard let item else { return }
             Task { await upload(item) }
@@ -114,20 +98,70 @@ struct ProfileView: View {
         }
     }
 
-    private func saveUsername() async {
-        usernameSaved = false
-        await usernameRunner.run {
-            model.profile = try await model.client.updateUsername(newUsername)
-            newUsername = ""
-            usernameSaved = true
-        }
-    }
-
     private func logOut(allSessions: Bool) async {
         await logoutRunner.run {
             // The client clears the stored tokens whether or not this succeeds.
             defer { model.signedOut() }
             try await model.client.logout(allSessions: allSessions)
+        }
+    }
+}
+
+/// Changes the username (`PATCH /me`, API §5.2), in a sheet that closes
+/// once the change is saved.
+private struct ChangeUsernameView: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+    @State private var newUsername = ""
+    @State private var runner = RequestRunner()
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        Form {
+            Section {
+                TextField("New username", text: $newUsername)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .focused($focused)
+                    .submitLabel(.done)
+                    .onSubmit { save() }
+                FieldHint(text: UsernameRules.hint, satisfied: UsernameRules.looksValid(newUsername))
+                FieldError(message: runner.fieldErrors["username"])
+            } footer: {
+                if let current = model.profile?.username {
+                    Text("Current username: \(current)")
+                }
+            }
+            if let error = runner.error, runner.fieldErrors["username"] == nil {
+                Section { ErrorBanner(error: error) }
+            }
+        }
+        .navigationTitle("Change username")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .cancellationAction) {
+                Button("Cancel") { dismiss() }
+            }
+            ToolbarItem(placement: .confirmationAction) {
+                if runner.isRunning {
+                    ProgressView()
+                } else {
+                    Button("Save") { save() }
+                        .disabled(newUsername.isEmpty)
+                }
+            }
+        }
+        .interactiveDismissDisabled(runner.isRunning)
+        .onAppear { focused = true }
+    }
+
+    private func save() {
+        guard !newUsername.isEmpty else { return }
+        Task {
+            await runner.run {
+                model.profile = try await model.client.updateUsername(newUsername)
+                dismiss()
+            }
         }
     }
 }
