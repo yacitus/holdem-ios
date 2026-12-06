@@ -258,18 +258,25 @@ nonisolated struct TableState: Sendable, Equatable {
         toAct = nil
         legalActions = nil
 
-        var lines: [String] = []
+        // One line per winner. A player who wins more than one pot (the main
+        // pot and a side pot) gets their total, not a line for each pot.
+        var winners: [(seat: Int, amount: Int, hand: String?)] = []
         for pot in event.pots {
             for winner in pot.winners {
-                let verb = winner.seat == yourSeat ? "win" : "wins"
-                var line = "\(name(of: winner.seat)) \(verb) \(winner.amount)"
-                if let hand = seat(winner.seat)?.bestHand ?? pot.winningHand.map(Self.handName) {
-                    line += "\n(\(hand))"
+                if let index = winners.firstIndex(where: { $0.seat == winner.seat }) {
+                    winners[index].amount += winner.amount
+                } else {
+                    let hand = seat(winner.seat)?.bestHand ?? pot.winningHand.map(Self.handName)
+                    winners.append((winner.seat, winner.amount, hand))
                 }
-                lines.append(line)
             }
         }
-        result = lines.joined(separator: "\n")
+        result = winners.map { winner in
+            let verb = winner.seat == yourSeat ? "win" : "wins"
+            var line = "\(name(of: winner.seat)) \(verb) \(winner.amount)"
+            if let hand = winner.hand { line += "\n(\(hand))" }
+            return line
+        }.joined(separator: "\n")
     }
 
     private mutating func update(_ seat: Int, _ change: (inout TableSeat) -> Void) {
