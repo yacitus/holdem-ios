@@ -92,6 +92,7 @@ nonisolated struct GameStateDTO: Decodable, Sendable {
     }
 
     let gameId: String
+    let gameTypeId: String?
     let status: String
     let seq: Int?
     let blinds: Blinds?

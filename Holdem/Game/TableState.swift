@@ -78,6 +78,7 @@ nonisolated struct TableState: Sendable, Equatable {
                       stack: dto.stack, status: dto.status, connected: dto.connected ?? true,
                       streetBet: dto.streetBet ?? 0, hasCards: dto.hasCards ?? false, finishPlace: dto.finishPlace)
         }
+        if state.gameTypeId == Self.testGameType { numberBots() }
         buttonSeat = state.buttonSeat
         if let hand = state.hand {
             handNumber = hand.handNumber
@@ -88,6 +89,23 @@ nonisolated struct TableState: Sendable, Equatable {
             yourHoleCards = hand.yourHoleCards
             toAct = hand.toAct
             legalActions = hand.toAct?.seat == yourSeat ? hand.yourLegalActions : nil
+        }
+    }
+
+    /// The game type of test games against bots (test games guide §3).
+    static let testGameType = "gt_test_bots"
+
+    /// In a test game every other seat is a bot, with a random username like
+    /// `bot_3fa9c2e1b07d`. Shows them as "bot 1" to "bot 4" instead,
+    /// clockwise from the app user's left.
+    private mutating func numberBots() {
+        guard let yourSeat else { return }
+        let count = seats.count
+        let others = seats.indices
+            .filter { seats[$0].seat != yourSeat }
+            .sorted { ((seats[$0].seat - yourSeat) % count + count) % count < ((seats[$1].seat - yourSeat) % count + count) % count }
+        for (number, index) in others.enumerated() {
+            seats[index].username = "bot \(number + 1)"
         }
     }
 
