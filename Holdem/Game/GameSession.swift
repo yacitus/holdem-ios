@@ -1,0 +1,266 @@
+import Foundation
+import Observation
+
+/// One game the user is seated in, played over the WebSocket (API §10).
+///
+/// Connects, sends `resync` (with `lastSeq: 0` the first time, which gets a
+/// `game.snapshot`), applies events to `table`, and reconnects with backoff
+/// when the socket drops, resyncing from the last `seq` it received.
+@MainActor
+@Observable
+final class GameSession {
+    enum ConnectionState: Equatable {
+        case connecting
+        case connected
+        case reconnecting
+        /// The socket won't reconnect by itself, for example because another
+        /// device took over (`4001`).
+        case stopped(String)
+    }
+
+    let gameId: String
+    /// The seed, for test games (shown on the table so screenshots carry it).
+    let seed: Int?
+    private(set) var table: TableState
+    private(set) var connection: ConnectionState = .connecting
+    /// The last error from the server for one of our messages, e.g. `stale_action`.
+    var actionError: String?
+    /// Set while an action we sent hasn't been answered yet.
+    private(set) var sendingAction = false
+    /// Set once the user has forfeited, with what the server said.
+    private(set) var forfeitResult: ForfeitAck?
+
+    private let client: APIClient
+    private let urlSession = URLSession(configuration: .default)
+    private var task: URLSessionWebSocketTask?
+    private var receiveLoop: Task<Void, Never>?
+    private var attempt = 0
+    private var closedByUs = false
+    private var pending: [String: String] = [:]  // requestId → message type
+    /// A `resync` is waiting for its `ack`; events after a gap are dropped until then.
+    private var resyncInFlight = false
+
+    init(gameId: String, yourSeat: Int?, seed: Int?, client: APIClient) {
+        self.gameId = gameId
+        self.seed = seed
+        self.client = client
+        self.table = TableState(gameId: gameId, yourSeat: yourSeat)
+    }
+
+    // MARK: - Connection
+
+    func start() {
+        closedByUs = false
+        guard task == nil else { return }
+        Task { await connect() }
+    }
+
+    /// Closes the socket for good, e.g. when leaving the table or signing out.
+    func stop() {
+        closedByUs = true
+        receiveLoop?.cancel()
+        receiveLoop = nil
+        task?.cancel(with: .normalClosure, reason: nil)
+        task = nil
+    }
+
+    private func connect() async {
+        connection = attempt == 0 ? .connecting : .reconnecting
+        do {
+            let accessToken = try await client.socketAccessToken()
+            let attestationToken = try await client.attestation.validToken()
+            guard !closedByUs else { return }
+
+            var request = URLRequest(url: Self.socketURL())
+            // Tokens go in the subprotocol list (API §10.1).
+            request.setValue("poker.v1, bearer.\(accessToken), attest.\(attestationToken)",
+                             forHTTPHeaderField: "Sec-WebSocket-Protocol")
+            request.setValue(AppConfig.clientVersion, forHTTPHeaderField: "X-Client-Version")
+            let task = urlSession.webSocketTask(with: request)
+            self.task = task
+            task.resume()
+
+            receiveLoop = Task { [weak self] in await self?.receive(on: task, attestationToken: attestationToken) }
+            resync(from: table.lastSeq)
+        } catch {
+            await scheduleReconnect(after: error)
+        }
+    }
+
+    private func receive(on task: URLSessionWebSocketTask, attestationToken: String) async {
+        while !Task.isCancelled {
+            do {
+                let message = try await task.receive()
+                if connection != .connected {
+                    connection = .connected
+                    attempt = 0
+                }
+                switch message {
+                case .string(let text): handle(Data(text.utf8))
+                case .data(let data): handle(data)
+                @unknown default: break
+                }
+            } catch {
+                guard self.task === task, !closedByUs else { return }
+                self.task = nil
+                await socketClosed(code: task.closeCode.rawValue, attestationToken: attestationToken)
+                return
+            }
+        }
+    }
+
+    /// Decides what to do after the socket closed (API §10.1 close codes).
+    private func socketClosed(code: Int, attestationToken: String) async {
+        switch code {
+        case 4001:
+            connection = .stopped("This game was opened on another device.")
+            return
+        case 4026:
+            connection = .stopped("Please update the app.")
+            return
+        case 4002:
+            // Expired or revoked token: refresh, then reconnect. If the
+            // session was revoked, the refresh fails and the app signs out.
+            do { _ = try await client.renewAccessToken() } catch {
+                connection = .stopped("Your session has ended. Log in again.")
+                return
+            }
+        case 4003:
+            await client.attestation.discardToken(ifEqualTo: attestationToken)
+        default:
+            break
+        }
+        await scheduleReconnect(after: nil)
+    }
+
+    /// Backs off 1 s, 2 s, 4 s, … up to 30 s, with jitter (API §10.3).
+    private func scheduleReconnect(after error: Error?) async {
+        guard !closedByUs else { return }
+        if case .server(let server)? = error as? APIError,
+           ["refresh_token_invalid", "unauthenticated"].contains(server.code) {
+            connection = .stopped("Your session has ended. Log in again.")
+            return
+        }
+        connection = .reconnecting
+        let delay = min(30, pow(2, Double(attempt))) * Double.random(in: 0.8...1.2)
+        attempt += 1
+        try? await Task.sleep(for: .seconds(delay))
+        guard !closedByUs, task == nil else { return }
+        await connect()
+    }
+
+    static func socketURL() -> URL {
+        var components = URLComponents(url: AppConfig.baseURL, resolvingAgainstBaseURL: false)!
+        components.scheme = components.scheme == "http" ? "ws" : "wss"
+        let path = components.path.hasSuffix("/") ? String(components.path.dropLast()) : components.path
+        components.path = path + "/ws"
+        return components.url!
+    }
+
+    // MARK: - Incoming messages
+
+    private func handle(_ data: Data) {
+        guard let envelope = try? JSONCoding.makeDecoder().decode(ServerEnvelope.self, from: data) else { return }
+
+        switch envelope.type {
+        case "ack":
+            ack(envelope, data: data)
+            return
+        case "error":
+            replyError(envelope)
+            return
+        case "auth.expiring":
+            Task { await renewToken() }
+            return
+        default:
+            break
+        }
+
+        if envelope.type == "game.snapshot" { resyncInFlight = false }
+
+        // Game events for another game (or account-level events) don't change the table.
+        if let id = envelope.gameId, id != gameId { return }
+        if envelope.gameId == nil && envelope.type != "player.connection" { return }
+
+        if let seq = envelope.seq, envelope.type != "game.snapshot" {
+            // Replayed events we already have.
+            if seq <= table.lastSeq { return }
+            // A gap: ask for what's missing.
+            if table.lastSeq > 0 && seq > table.lastSeq + 1 {
+                if !resyncInFlight { resync(from: table.lastSeq) }
+                return
+            }
+        }
+
+        do {
+            try table.apply(type: envelope.type, data: data)
+            if let seq = envelope.seq { table.lastSeq = max(table.lastSeq, seq) }
+            if envelope.type == "action.required" || envelope.type == "player.acted" { sendingAction = false }
+        } catch {
+            // A message the app can't read: get a fresh snapshot instead of guessing.
+            resync(from: 0)
+        }
+    }
+
+    private func ack(_ envelope: ServerEnvelope, data: Data) {
+        guard let id = envelope.requestId, let type = pending.removeValue(forKey: id) else { return }
+        if type == "resync" { resyncInFlight = false }
+        if type == "forfeit" {
+            forfeitResult = (try? JSONCoding.makeDecoder().decode(ServerPayload<ForfeitAck>.self, from: data))?.data
+                ?? ForfeitAck(finishPlace: nil, payout: nil)
+        }
+    }
+
+    private func replyError(_ envelope: ServerEnvelope) {
+        let type = envelope.requestId.flatMap { pending.removeValue(forKey: $0) }
+        if type == "action" { sendingAction = false }
+        if type == "resync" { resyncInFlight = false }
+        let code = envelope.error?.code ?? "error"
+        actionError = envelope.error?.message ?? code
+        // The table may be out of date (e.g. `stale_action`): resync.
+        if ["stale_action", "not_your_turn"].contains(code), !resyncInFlight {
+            resync(from: table.lastSeq)
+        }
+    }
+
+    private func renewToken() async {
+        guard let token = try? await client.renewAccessToken() else { return }
+        send("auth.renew", AuthRenewData(accessToken: token))
+    }
+
+    // MARK: - Outgoing messages
+
+    /// Takes a betting action. `amount` is the street total, for `bet` and `raise`.
+    func act(_ action: String, amount: Int? = nil) {
+        guard let toAct = table.toAct, table.isYourTurn, let hand = table.handNumber, !sendingAction else { return }
+        actionError = nil
+        sendingAction = true
+        send("action", ActionData(gameId: gameId, handNumber: hand, actionId: toAct.actionId,
+                                  action: action, amount: amount))
+    }
+
+    /// Leaves the game on purpose (API §11.7): over the socket if it's
+    /// connected, otherwise with `POST /games/{id}/forfeit`.
+    func forfeit() async throws {
+        if task != nil, connection == .connected {
+            send("forfeit", GameIdData(gameId: gameId))
+        } else {
+            try await client.forfeit(gameId: gameId)
+            forfeitResult = ForfeitAck(finishPlace: nil, payout: nil)
+        }
+    }
+
+    private func resync(from lastSeq: Int) {
+        resyncInFlight = true
+        send("resync", ResyncData(gameId: gameId, lastSeq: lastSeq))
+    }
+
+    private func send<T: Encodable>(_ type: String, _ data: T) {
+        guard let task else { return }
+        let requestId = UUID().uuidString
+        pending[requestId] = type
+        guard let body = try? JSONCoding.makeEncoder().encode(ClientMessage(type: type, requestId: requestId, data: data)),
+              let text = String(data: body, encoding: .utf8) else { return }
+        task.send(.string(text)) { _ in }
+    }
+}

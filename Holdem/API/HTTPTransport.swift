@@ -3,6 +3,7 @@ import Foundation
 nonisolated enum HTTPMethod: String, Sendable {
     case get = "GET"
     case post = "POST"
+    case put = "PUT"
     case patch = "PATCH"
 }
 
@@ -25,6 +26,7 @@ nonisolated struct Endpoint: Sendable {
     var method: HTTPMethod
     var path: String
     var body: Data?
+    var contentType = "application/json"
     var auth: Auth = .none
     var attestation: Attestation = .required
     var idempotencyKey: String?
@@ -42,6 +44,14 @@ nonisolated struct Endpoint: Sendable {
                           attestation: Attestation = .required, idempotencyKey: String? = nil) throws {
         self.init(method, path, auth: auth, attestation: attestation, idempotencyKey: idempotencyKey)
         self.body = try JSONCoding.makeEncoder().encode(body)
+    }
+
+    /// A request whose body is raw bytes, such as an avatar image.
+    init(_ method: HTTPMethod, _ path: String, rawBody: Data, contentType: String, auth: Auth = .none,
+         idempotencyKey: String? = nil) {
+        self.init(method, path, auth: auth, idempotencyKey: idempotencyKey)
+        self.body = rawBody
+        self.contentType = contentType
     }
 }
 
@@ -90,7 +100,7 @@ nonisolated struct HTTPTransport: Sendable {
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         if let body = endpoint.body {
             request.httpBody = body
-            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.setValue(endpoint.contentType, forHTTPHeaderField: "Content-Type")
         }
         if let attestationToken {
             request.setValue(attestationToken, forHTTPHeaderField: "X-App-Attestation")

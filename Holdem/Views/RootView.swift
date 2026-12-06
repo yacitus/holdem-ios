@@ -9,12 +9,12 @@ struct RootView: View {
             AccountTab()
                 .tabItem { Label("Account", systemImage: "person.crop.circle") }
                 .tag(AppModel.Tab.account)
-            NavigationStack { AttestationView() }
-                .tabItem { Label("Attestation", systemImage: "checkmark.shield") }
-                .tag(AppModel.Tab.attestation)
-            NavigationStack { SettingsView() }
-                .tabItem { Label("Settings", systemImage: "gearshape") }
-                .tag(AppModel.Tab.settings)
+            #if DEBUG
+            // Test games are for test builds only (test games guide §1).
+            GameTab()
+                .tabItem { Label("Game", systemImage: "suit.spade.fill") }
+                .tag(AppModel.Tab.game)
+            #endif
         }
         .sheet(item: $model.resetLink) { link in
             NavigationStack {

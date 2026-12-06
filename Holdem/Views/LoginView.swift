@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Log in (spec §3.2, API §4.3).
+/// Log in (API §4.3).
 struct LoginView: View {
     @Environment(AppModel.self) private var model
     @State private var email = ""

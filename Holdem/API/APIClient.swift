@@ -94,6 +94,55 @@ actor APIClient {
         return try await send(endpoint).decode(Profile.self)
     }
 
+    /// `PUT /me/avatar` with the image bytes. Returns the new avatar URL.
+    func uploadAvatar(_ image: Data, contentType: String) async throws -> String {
+        let endpoint = Endpoint(.put, "/me/avatar", rawBody: image, contentType: contentType,
+                                auth: .required, idempotencyKey: UUID().uuidString)
+        return try await send(endpoint).decode(AvatarResponse.self).avatarUrl
+    }
+
+    // MARK: - Games (API §8)
+
+    /// `POST /test-games` (staging only). Leave `seed` out for a random game.
+    func createTestGame(seed: Int?) async throws -> TestGame {
+        let endpoint = try Endpoint(.post, "/test-games", body: TestGameRequest(seed: seed),
+                                    auth: .required, idempotencyKey: UUID().uuidString)
+        return try await send(endpoint).decode(TestGame.self)
+    }
+
+    /// `GET /games/active`: the game the user is seated in, or `nil` (`404 no_active_game`).
+    func activeGame() async throws -> ActiveGame? {
+        do {
+            return try await send(Endpoint(.get, "/games/active", auth: .required)).decode(ActiveGame.self)
+        } catch APIError.server(let error) where error.code == "no_active_game" {
+            return nil
+        }
+    }
+
+    /// `POST /games/{id}/forfeit`.
+    func forfeit(gameId: String) async throws {
+        _ = try await send(Endpoint(.post, "/games/\(Self.pathSegment(gameId))/forfeit",
+                                    auth: .required, idempotencyKey: UUID().uuidString))
+    }
+
+    // MARK: - WebSocket credentials (API §10.1)
+
+    /// An access token for opening the WebSocket.
+    func socketAccessToken() async throws -> String {
+        try await validAccessToken()
+    }
+
+    /// Refreshes the session now and returns the new access token, for
+    /// `auth.expiring` and close code `4002`.
+    func renewAccessToken() async throws -> String {
+        try await refreshSession(replacing: session?.accessToken).accessToken
+    }
+
+    private static func pathSegment(_ value: String) -> String {
+        let allowed = CharacterSet.urlPathAllowed.subtracting(CharacterSet(charactersIn: "/"))
+        return value.addingPercentEncoding(withAllowedCharacters: allowed) ?? value
+    }
+
     /// `GET /users/{id}`, decoded loosely so the app can show exactly which fields came back.
     func publicProfile(userId: String) async throws -> [String: JSONValue] {
         let allowed = CharacterSet.urlPathAllowed.subtracting(CharacterSet(charactersIn: "/"))

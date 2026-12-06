@@ -1,8 +1,8 @@
 import Foundation
 import Observation
 
-/// App-wide state for the UI: whether the user is signed in, and the shared
-/// services every screen uses.
+/// App-wide state for the UI: whether the user is signed in, the game being
+/// played, and the shared services every screen uses.
 @Observable
 final class AppModel {
     enum SessionState {
@@ -13,7 +13,7 @@ final class AppModel {
     }
 
     enum Tab: Hashable {
-        case account, attestation, settings
+        case account, game
     }
 
     /// A password reset token from a `pokerserver://password-reset?token=…` link.
@@ -23,15 +23,15 @@ final class AppModel {
     }
 
     var selectedTab: Tab = .account
+    var resetLink: ResetLink?
     private(set) var sessionState: SessionState = .checking
     var profile: Profile?
-    /// `wallet`, `activeGame`, and `activeQueueEntry` from the last login or registration.
-    private(set) var extras: [(name: String, value: JSONValue?)] = []
     /// Shown on the login screen, for example "Your session has ended. Log in again."
     var signedOutNotice: String?
-    var resetLink: ResetLink?
     /// An error from confirming the stored session at launch.
     var launchError: APIError?
+    /// The game on screen in the Game tab.
+    private(set) var game: GameSession?
 
     let requestLog = RequestLog()
     let fixtures = FixtureStore()
@@ -51,7 +51,7 @@ final class AppModel {
     }
 
     /// At launch: if tokens are stored, confirm the session with `GET /me`
-    /// (refreshing first if needed), then show the profile (spec §6).
+    /// (refreshing first if needed), then show the profile.
     func start() async {
         await client.setSessionEndedHandler { [weak self] reason in
             await self?.sessionEnded(reason)
@@ -74,21 +74,17 @@ final class AppModel {
 
     func didAuthenticate(_ response: AuthResponse) {
         profile = response.user
-        extras = [
-            ("wallet", response.wallet),
-            ("activeGame", response.activeGame),
-            ("activeQueueEntry", response.activeQueueEntry),
-        ]
         signedOutNotice = nil
         launchError = nil
         sessionState = .signedIn
     }
 
     func signedOut(notice: String? = nil) {
+        leaveGame()
         profile = nil
-        extras = []
         signedOutNotice = notice
         sessionState = .signedOut
+        selectedTab = .account
     }
 
     private func sessionEnded(_ reason: SessionEndReason) {
@@ -104,16 +100,20 @@ final class AppModel {
         resetLink = ResetLink(token: token)
     }
 
-    /// Settings → **Clear all stored state**.
-    func clearAllStoredState() async {
-        await client.clearAllStoredState()
-        signedOut()
+    // MARK: - Game
+
+    /// Opens the table for a game and connects to it.
+    func openGame(id: String, yourSeat: Int?, seed: Int?) {
+        if game?.gameId == id { return }
+        leaveGame()
+        let session = GameSession(gameId: id, yourSeat: yourSeat, seed: seed, client: client)
+        game = session
+        session.start()
     }
 
-    /// A changed base URL applies after clearing all stored state (spec §2).
-    func changeBaseURL(to url: URL?) async {
-        await client.clearAllStoredState()
-        AppConfig.setBaseURLOverride(url)
-        signedOut()
+    /// Closes the table. The game itself goes on until it ends or the user forfeits.
+    func leaveGame() {
+        game?.stop()
+        game = nil
     }
 }

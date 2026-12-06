@@ -1,16 +1,16 @@
+import PhotosUI
 import SwiftUI
 
-/// The signed-in user's profile (spec §3.4, API §5.1, §5.2, §5.5).
+/// The signed-in user's account: avatar, username, and logging out (API §5).
 struct ProfileView: View {
     @Environment(AppModel.self) private var model
 
     @State private var loadRunner = RequestRunner()
+    @State private var photo: PhotosPickerItem?
+    @State private var avatarRunner = RequestRunner()
     @State private var newUsername = ""
     @State private var usernameRunner = RequestRunner()
     @State private var usernameSaved = false
-    @State private var lookupId = ""
-    @State private var lookupRunner = RequestRunner()
-    @State private var lookupResult: [String: JSONValue]?
     @State private var logoutRunner = RequestRunner()
 
     var body: some View {
@@ -19,30 +19,24 @@ struct ProfileView: View {
                 Section { ErrorBanner(error: error) }
             }
 
-            if let profile = model.profile {
-                Section("Profile") {
-                    ValueRow(label: "Username", value: profile.username)
-                    ValueRow(label: "User ID", value: profile.id, copyable: true)
-                    ValueRow(label: "Created", value: profile.createdAt?.localText ?? "—")
-                    ValueRow(label: "Avatar URL", value: profile.avatarUrl ?? "null")
+            Section {
+                VStack(spacing: 12) {
+                    AvatarView(url: model.profile?.avatarUrl, size: 120)
+                        .overlay { if avatarRunner.isRunning { ProgressView() } }
+                    PhotosPicker(selection: $photo, matching: .images) {
+                        Text("Choose photo")
+                    }
+                    .disabled(avatarRunner.isRunning)
                 }
-                Section("Stats") {
-                    JSONRows(value: profile.stats)
+                .frame(maxWidth: .infinity)
+                .listRowBackground(Color.clear)
+                if let error = avatarRunner.error {
+                    ErrorBanner(error: error)
                 }
-            } else if loadRunner.isRunning {
-                Section { ProgressView() }
             }
 
-            if !model.extras.isEmpty {
-                Section {
-                    ForEach(model.extras, id: \.name) { extra in
-                        ValueRow(label: extra.name, value: extra.value?.displayText ?? "null")
-                    }
-                } header: {
-                    Text("From login")
-                } footer: {
-                    Text("Filled in by later phases.")
-                }
+            Section {
+                ValueRow(label: "Username", value: model.profile?.username ?? "—")
             }
 
             Section("Change username") {
@@ -58,31 +52,8 @@ struct ProfileView: View {
                 if usernameSaved {
                     NoticeBanner(text: "Username changed.", systemImage: "checkmark.circle.fill")
                 }
-                if let error = usernameRunner.error {
+                if let error = usernameRunner.error, usernameRunner.fieldErrors["username"] == nil {
                     ErrorBanner(error: error)
-                }
-            }
-
-            Section("Look up a player") {
-                TextField("User ID (usr_…)", text: $lookupId)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .font(.system(.body, design: .monospaced))
-                ActionButton(title: "Look up", isRunning: lookupRunner.isRunning) {
-                    Task { await lookUp() }
-                }
-                .disabled(lookupId.trimmingCharacters(in: .whitespaces).isEmpty)
-                if let error = lookupRunner.error {
-                    if error.serverError?.status == 404 {
-                        NoticeBanner(text: "Player not found", systemImage: "person.fill.questionmark")
-                    } else {
-                        ErrorBanner(error: error)
-                    }
-                }
-                if let lookupResult {
-                    ForEach(lookupResult.keys.sorted(), id: \.self) { key in
-                        ValueRow(label: key, value: lookupResult[key]?.displayText ?? "null")
-                    }
                 }
             }
 
@@ -98,15 +69,36 @@ struct ProfileView: View {
                 }
             }
         }
-        .navigationTitle(model.profile?.username ?? "Profile")
+        .navigationTitle("Account")
         .refreshable { await load() }
         .task { await load() }
+        .onChange(of: photo) { _, item in
+            guard let item else { return }
+            Task { await upload(item) }
+        }
     }
 
     private func load() async {
         await loadRunner.run {
             model.profile = try await model.client.me()
             model.launchError = nil
+        }
+    }
+
+    /// Scales the photo down and uploads it as a JPEG (API §5.3: at most
+    /// 2 MB, each side 128–4,096 pixels).
+    private func upload(_ item: PhotosPickerItem) async {
+        await avatarRunner.run {
+            defer { photo = nil }
+            guard let data = try await item.loadTransferable(type: Data.self),
+                  let image = UIImage(data: data) else {
+                throw APIError.local("Couldn't read that photo.")
+            }
+            guard let jpeg = AvatarImage.jpeg(from: image) else {
+                throw APIError.local("Couldn't prepare that photo for upload.")
+            }
+            _ = try await model.client.uploadAvatar(jpeg, contentType: "image/jpeg")
+            model.profile = try await model.client.me()
         }
     }
 
@@ -119,13 +111,6 @@ struct ProfileView: View {
         }
     }
 
-    private func lookUp() async {
-        lookupResult = nil
-        await lookupRunner.run {
-            lookupResult = try await model.client.publicProfile(userId: lookupId.trimmingCharacters(in: .whitespaces))
-        }
-    }
-
     private func logOut(allSessions: Bool) async {
         await logoutRunner.run {
             // The client clears the stored tokens whether or not this succeeds.
@@ -135,20 +120,49 @@ struct ProfileView: View {
     }
 }
 
-/// Shows a JSON object's fields as rows, or the value itself if it isn't an object.
-struct JSONRows: View {
-    let value: JSONValue?
+/// Prepares a photo for `PUT /me/avatar`.
+enum AvatarImage {
+    /// The server crops to a square and stores 256 px at most, so 1,024 px is plenty.
+    static let maxSide: CGFloat = 1024
+    static let maxBytes = 2_000_000
+
+    /// Draws the photo upright (applying its orientation), no larger than
+    /// `maxSide`, and encodes it as a JPEG under `maxBytes`. Drawing it
+    /// again also drops the photo's metadata, such as its location.
+    static func jpeg(from image: UIImage) -> Data? {
+        let scale = min(1, maxSide / max(image.size.width, image.size.height))
+        let size = CGSize(width: (image.size.width * scale).rounded(), height: (image.size.height * scale).rounded())
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let resized = UIGraphicsImageRenderer(size: size, format: format).image { _ in
+            image.draw(in: CGRect(origin: .zero, size: size))
+        }
+        for quality in [0.85, 0.7, 0.5, 0.3] {
+            if let data = resized.jpegData(compressionQuality: quality), data.count <= maxBytes {
+                return data
+            }
+        }
+        return nil
+    }
+}
+
+/// A round avatar loaded from its URL, with a placeholder while it loads.
+struct AvatarView: View {
+    let url: String?
+    var size: CGFloat = 56
 
     var body: some View {
-        if let object = value?.objectValue {
-            if object.isEmpty {
-                Text("{}").foregroundStyle(.secondary)
+        AsyncImage(url: url.flatMap(URL.init(string:))) { phase in
+            if let image = phase.image {
+                image.resizable().scaledToFill()
+            } else {
+                Image(systemName: "person.crop.circle.fill")
+                    .resizable()
+                    .scaledToFit()
+                    .foregroundStyle(.secondary)
             }
-            ForEach(object.keys.sorted(), id: \.self) { key in
-                ValueRow(label: key, value: object[key]?.displayText ?? "null")
-            }
-        } else {
-            Text(value?.displayText ?? "null").foregroundStyle(.secondary)
         }
+        .frame(width: size, height: size)
+        .clipShape(Circle())
     }
 }

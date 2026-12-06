@@ -69,6 +69,30 @@ nonisolated struct UpdateProfileRequest: Encodable, Sendable {
     let username: String
 }
 
+nonisolated struct AvatarResponse: Decodable, Sendable {
+    let avatarUrl: String
+}
+
+// MARK: Games (API §8)
+
+nonisolated struct TestGameRequest: Encodable, Sendable {
+    let seed: Int?
+}
+
+/// `POST /test-games` response: the new game, the user's seat, and the seed used.
+nonisolated struct TestGame: Decodable, Sendable {
+    let gameId: String
+    let seat: Int
+    let seed: Int
+}
+
+/// `GET /games/active`.
+nonisolated struct ActiveGame: Decodable, Sendable {
+    let gameId: String
+    let gameTypeId: String?
+    let yourSeat: Int?
+}
+
 // MARK: Attestation (API §4.1)
 
 nonisolated struct AttestationChallenge: Decodable, Sendable {

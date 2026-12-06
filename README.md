@@ -1,9 +1,13 @@
-# Holdem test app
+# Hold 'em
 
-A minimal iOS app for testing the poker service's accounts and authentication
-(Phase 1) and app attestation (Phase 2) on real devices, against staging. It's
-built from `ios-test-app-spec.md` in the poker-server repository; section
-references like "API §4.1" point to `poker-api.md` there.
+The iOS app for the poker service, currently for testing against staging.
+Section references like "API §4.1" point to `poker-api.md` in the
+poker-server repository.
+
+- **Account:** log in, create an account, reset a password, show and change the avatar and username, and log out.
+- **Game** (Debug builds only): start a test game against four bots
+  (`test-games-guide.md` in poker-server) and play it at the table over the
+  WebSocket (API §10).
 
 ## Setup
 
@@ -23,6 +27,9 @@ references like "API §4.1" point to `poker-api.md` there.
    and fill in staging's debug key. Only Debug builds read it, and the
    **Check Attestation Debug Key** build phase fails any other build that has
    `ATTESTATION_DEBUG_KEY` set.
+4. To start test games, the account must be on staging's `TEST_GAME_USERS`
+   list. If it isn't, the Game tab shows the user ID to send to whoever runs
+   staging.
 
 ## Layout
 
@@ -31,9 +38,10 @@ references like "API §4.1" point to `poker-api.md` there.
 | `Config/` | `.xcconfig` files, the Info.plist additions (`API_BASE_URL`, `pokerserver` URL scheme), and entitlements |
 | `Holdem/API/` | `APIClient` (an actor: request flow, token refresh, retries), `HTTPTransport`, models, and errors |
 | `Holdem/Attestation/` | `AttestationManager` (an actor: App Attest and debug-key flows, fixture capture) |
+| `Holdem/Game/` | `GameSession` (the WebSocket: resync, reconnects, actions), `TableState` (the table, updated by events), and message types |
 | `Holdem/Storage/` | Keychain storage |
 | `Holdem/Diagnostics/` | Request log and App Attest fixture files |
 | `Holdem/Views/` | SwiftUI screens |
 
-`API/`, `Attestation/`, and `Storage/` don't depend on the UI, so they can be
+`API/`, `Attestation/`, `Game/`, and `Storage/` don't depend on the UI, so they can be
 reused in the real app.
