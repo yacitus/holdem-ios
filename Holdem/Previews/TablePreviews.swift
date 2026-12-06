@@ -207,6 +207,7 @@ struct TablePreviewScreen: View {
                 }
                 .navigationTitle("Hold 'em")
                 .navigationBarTitleDisplayMode(.inline)
+                .toolbar(.hidden, for: .tabBar)
                 .toolbar {
                     ToolbarItem(placement: .topBarTrailing) { Button("Forfeit", role: .destructive) {} }
                 }

@@ -208,6 +208,9 @@ private struct GameScreen: View {
         }
         .navigationTitle("Hold 'em")
         .navigationBarTitleDisplayMode(.inline)
+        // The table gets the whole screen; the tabs come back when the user
+        // leaves it (Done after the game, or after forfeiting).
+        .toolbar(.hidden, for: .tabBar)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 // Once the user is out, the game goes on without them; let them leave.
