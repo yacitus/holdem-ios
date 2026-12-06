@@ -4,8 +4,21 @@ struct RootView: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
+        #if DEBUG
+        // `-tablePreview <scenario>` shows a sample table instead (Previews/TablePreviews.swift).
+        if let (scenario, button) = TablePreview.launchScenario {
+            TablePreviewScreen(table: TablePreview.table(scenario, button: button))
+        } else {
+            tabs
+        }
+        #else
+        tabs
+        #endif
+    }
+
+    private var tabs: some View {
         @Bindable var model = model
-        TabView(selection: $model.selectedTab) {
+        return TabView(selection: $model.selectedTab) {
             AccountTab()
                 .tabItem { Label("Account", systemImage: "person.crop.circle") }
                 .tag(AppModel.Tab.account)

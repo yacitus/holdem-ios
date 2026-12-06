@@ -202,7 +202,9 @@ private struct GameScreen: View {
                 .padding(.horizontal, 8)
             bottomPanel
                 .padding()
-                .frame(minHeight: 110)
+                // Tall enough for the action bar, so the table doesn't change
+                // size when it appears.
+                .frame(minHeight: GameLayout.bottomPanelHeight)
         }
         .navigationTitle("Hold 'em")
         .navigationBarTitleDisplayMode(.inline)
@@ -315,4 +317,11 @@ private struct GameScreen: View {
         if let payout = result.payout, payout > 0 { text += " Payout: \(payout) chips." }
         return text
     }
+}
+
+/// Sizes shared by the Game tab and its sample tables (Previews/TablePreviews.swift).
+enum GameLayout {
+    /// The space below the table: the action bar's height (a slider row, plus
+    /// buttons with up to two lines of text) and padding.
+    static let bottomPanelHeight: CGFloat = 124
 }

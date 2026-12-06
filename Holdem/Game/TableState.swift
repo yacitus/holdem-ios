@@ -34,6 +34,8 @@ nonisolated struct TableState: Sendable, Equatable {
     var bigBlind = 0
     var handNumber: Int?
     var buttonSeat: Int?
+    var smallBlindSeat: Int?
+    var bigBlindSeat: Int?
     var board: [String] = []
     /// Every chip bet in this hand, including the current betting round.
     var pot = 0
@@ -87,6 +89,8 @@ nonisolated struct TableState: Sendable, Equatable {
         if let hand = state.hand {
             handNumber = hand.handNumber
             buttonSeat = hand.buttonSeat
+            smallBlindSeat = hand.smallBlindSeat
+            bigBlindSeat = hand.bigBlindSeat
             board = hand.board
             // `pots` leaves out this betting round's bets, which are per seat.
             pot = hand.pots.reduce(0) { $0 + $1.amount } + seats.reduce(0) { $0 + $1.streetBet }
@@ -133,7 +137,6 @@ nonisolated struct TableState: Sendable, Equatable {
                 update(post.seat) {
                     $0.stack -= post.amount
                     $0.streetBet += post.amount
-                    $0.lastAction = post.type == "small_blind" ? "Small blind" : "Big blind"
                     if $0.stack == 0 { $0.status = "all_in" }
                 }
             }
@@ -205,6 +208,8 @@ nonisolated struct TableState: Sendable, Equatable {
     private mutating func handStarted(_ event: HandStartedEvent) {
         handNumber = event.handNumber
         buttonSeat = event.buttonSeat
+        smallBlindSeat = event.smallBlindSeat
+        bigBlindSeat = event.bigBlindSeat
         smallBlind = event.smallBlind
         bigBlind = event.bigBlind
         board = []

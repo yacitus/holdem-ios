@@ -39,9 +39,24 @@ poker-server repository.
 | `Holdem/API/` | `APIClient` (an actor: request flow, token refresh, retries), `HTTPTransport`, models, and errors |
 | `Holdem/Attestation/` | `AttestationManager` (an actor: App Attest and debug-key flows, fixture capture) |
 | `Holdem/Game/` | `GameSession` (the WebSocket: resync, reconnects, actions), `TableState` (the table, updated by events), and message types |
+| `Holdem/Previews/` | Sample tables for checking the table layout without a live game (Debug builds only; see below) |
 | `Holdem/Storage/` | Keychain storage |
 | `Holdem/Diagnostics/` | Request log and App Attest fixture files |
 | `Holdem/Views/` | SwiftUI screens |
 
 `API/`, `Attestation/`, `Game/`, and `Storage/` don't depend on the UI, so they can be
 reused in the real app.
+
+## Sample tables
+
+`Holdem/Previews/TablePreviews.swift` builds sample tables by applying
+server events, for checking the table's layout without a live game. It's
+compiled only in Debug builds.
+
+- In Xcode, open the file to see the scenarios in the canvas.
+- In the Simulator, launch a Debug build with `-tablePreview <scenario>`,
+  where the scenario is `preflop`, `flop`, `showdown`, or `out`. Add
+  `-button <seat>` to move the dealer button (the user is seat 2):
+  ```sh
+  xcrun simctl launch booted online.holdemclose.app -tablePreview showdown -button 2
+  ```
