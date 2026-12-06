@@ -97,12 +97,22 @@ private struct SeatView: View {
             }
             .padding(.bottom, 16)
 
-            Text(isYou ? "You" : seat.username)
-                .font(.caption.weight(.semibold))
-                .lineLimit(1)
-            Text(seat.isEliminated ? placeText : "\(seat.stack)")
-                .font(.caption.monospacedDigit())
-                .foregroundStyle(.secondary)
+            // A white label so the name and chips stand out on the felt.
+            // The colors are fixed so it reads the same in dark mode.
+            VStack(spacing: 0) {
+                Text(isYou ? "You" : seat.username)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.black)
+                    .lineLimit(1)
+                Text(seat.isEliminated ? placeText : "\(seat.stack)")
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(Color(white: 0.3))
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 3)
+            .background(RoundedRectangle(cornerRadius: 6).fill(Color.white))
+            .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Color.black.opacity(0.15), lineWidth: 1))
+            .shadow(color: .black.opacity(0.2), radius: 2, y: 1)
             if let action = seat.lastAction {
                 Text(action)
                     .font(.caption2.weight(.bold))
