@@ -196,6 +196,11 @@ final class GameSession {
             try table.apply(type: envelope.type, data: data)
             if let seq = envelope.seq { table.lastSeq = max(table.lastSeq, seq) }
             if envelope.type == "action.required" || envelope.type == "player.acted" { sendingAction = false }
+            // An error about an earlier action (e.g. "That turn is over.") only
+            // matters until the user's next turn or the end of the hand.
+            if envelope.type == "hand.ended" || (envelope.type == "action.required" && table.isYourTurn) {
+                actionError = nil
+            }
         } catch {
             // A message the app can't read: get a fresh snapshot instead of guessing.
             resync(from: 0)
