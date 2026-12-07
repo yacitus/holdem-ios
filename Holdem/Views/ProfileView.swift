@@ -9,6 +9,8 @@ struct ProfileView: View {
     @State private var wallet: Wallet?
     @State private var photo: PhotosPickerItem?
     @State private var avatarRunner = RequestRunner()
+    /// The chosen photo, being moved and scaled before it's uploaded.
+    @State private var photoToCrop: PhotoToCrop?
     @State private var changingUsername = false
     @State private var logoutRunner = RequestRunner()
 
@@ -60,7 +62,14 @@ struct ProfileView: View {
         }
         .onChange(of: photo) { _, item in
             guard let item else { return }
-            Task { await upload(item) }
+            Task { await load(item) }
+        }
+        .sheet(item: $photoToCrop) { photo in
+            NavigationStack {
+                AvatarCropView(image: photo.image) { cropped in
+                    Task { await upload(cropped) }
+                }
+            }
         }
     }
 
@@ -81,15 +90,22 @@ struct ProfileView: View {
         }
     }
 
-    /// Scales the photo down and uploads it as a JPEG (API §5.3: at most
-    /// 2 MB, each side 128–4,096 pixels).
-    private func upload(_ item: PhotosPickerItem) async {
+    /// Reads the chosen photo and opens it for moving and scaling.
+    private func load(_ item: PhotosPickerItem) async {
         await avatarRunner.run {
             defer { photo = nil }
             guard let data = try await item.loadTransferable(type: Data.self),
                   let image = UIImage(data: data) else {
                 throw APIError.local("Couldn't read that photo.")
             }
+            photoToCrop = PhotoToCrop(image: AvatarCropView.prepared(image))
+        }
+    }
+
+    /// Uploads the framed photo as a JPEG (API §5.3: at most 2 MB, each side
+    /// 128–4,096 pixels).
+    private func upload(_ image: UIImage) async {
+        await avatarRunner.run {
             guard let jpeg = AvatarImage.jpeg(from: image) else {
                 throw APIError.local("Couldn't prepare that photo for upload.")
             }
@@ -164,6 +180,12 @@ private struct ChangeUsernameView: View {
             }
         }
     }
+}
+
+/// A chosen photo waiting to be framed, for `.sheet(item:)`.
+private struct PhotoToCrop: Identifiable {
+    let id = UUID()
+    let image: UIImage
 }
 
 /// Prepares a photo for `PUT /me/avatar`.

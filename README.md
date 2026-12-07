@@ -71,3 +71,7 @@ compiled only in Debug builds.
 | `bigbets` | A four-digit bet at every seat, the widest a bet can be. |
 | `folded` | The user has folded, and the hand goes on without them. |
 | `fold` | The flop, then the bots fold one by one after it opens, showing their cards thrown in. |
+
+`Holdem/Previews/AvatarCropPreview.swift` does the same for the avatar crop
+screen, with a generated test photo: launch with `-cropPreview`, or open the
+file in Xcode.

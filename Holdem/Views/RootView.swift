@@ -6,7 +6,10 @@ struct RootView: View {
     var body: some View {
         #if DEBUG
         // `-tablePreview <scenario>` shows a sample table instead (Previews/TablePreviews.swift).
-        if let (scenario, button) = TablePreview.launchScenario {
+        if AvatarCropPreview.isLaunched {
+            // `-cropPreview` shows the avatar crop screen (Previews/AvatarCropPreview.swift).
+            NavigationStack { AvatarCropView(image: AvatarCropPreview.samplePhoto) { _ in } }
+        } else if let (scenario, button) = TablePreview.launchScenario {
             TablePreviewScreen(table: TablePreview.table(scenario, button: button),
                                followUps: TablePreview.followUps(scenario, button: button))
         } else {
