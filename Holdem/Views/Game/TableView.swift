@@ -104,7 +104,8 @@ struct TableView: View {
             : 90 + Double(slot) * 360 / Double(count)
         let angle = degrees * Double.pi / 180
         let point = CGPoint(x: center.x + radiusX * cos(angle), y: center.y + radiusY * sin(angle))
-        let step = PositionMarker.size + 4
+        // Room for the dealer button (the biggest marker) plus a gap.
+        let step = PositionMarker.dealerSize + 2
 
         func offset(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: point.x + x, y: point.y + y) }
 
@@ -119,7 +120,7 @@ struct TableView: View {
         return Spots(seat: point,
                      bet: offset(inward * (betEdge + BetMarker.maxWidth / 2), 0),
                      betAlignment: inward > 0 ? .leading : .trailing,
-                     markers: offset(inward * 47, 24), markerStep: step)
+                     markers: offset(inward * 47, 26), markerStep: step)
     }
 
     /// The seat's position markers, in stacking order. Heads-up, the button
@@ -449,13 +450,17 @@ private struct PositionMarker: View {
         case dealer, smallBlind, bigBlind
     }
 
+    /// The blinds' size; the dealer button is a little bigger.
     static let size: CGFloat = 22
+    static let dealerSize: CGFloat = 26
     let kind: Kind
+
+    private var diameter: CGFloat { kind == .dealer ? Self.dealerSize : Self.size }
 
     var body: some View {
         Text(label)
-            .font(.system(size: kind == .dealer ? 12 : 9, weight: .heavy))
-            .frame(width: Self.size, height: Self.size)
+            .font(.system(size: kind == .dealer ? 14 : 9, weight: .heavy))
+            .frame(width: diameter, height: diameter)
             .background(Circle().fill(fill))
             .overlay(Circle().strokeBorder(Color.black.opacity(kind == .dealer ? 1 : 0.4), lineWidth: 1))
             .foregroundStyle(kind == .dealer ? Color.black : Color.white)
