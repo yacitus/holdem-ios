@@ -1,2 +1,3 @@
 - checkbox buttons to pre-select check or fold before your turn
 - allow user to move avatar image to center it
+- decrease the time after a hand is over
