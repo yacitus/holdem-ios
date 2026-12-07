@@ -261,6 +261,14 @@ struct TablePreviewScreen: View {
                 try? await Task.sleep(for: .seconds(1.5))
                 _ = try? table.apply(type: "player.acted", data: Data(json.utf8))
             }
+            // A finished hand: pay the winnings as GameSession does, a little
+            // sooner, so the chips' flight can be seen.
+            if !table.pendingStacks.isEmpty {
+                try? await Task.sleep(for: .seconds(1.5))
+                table.startChipFlight()
+                try? await Task.sleep(for: .seconds(TableState.chipFlightDuration))
+                table.awardWinnings()
+            }
         }
     }
 }

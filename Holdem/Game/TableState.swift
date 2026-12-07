@@ -85,19 +85,36 @@ nonisolated struct TableState: Sendable, Equatable {
         let hand: String?
     }
 
-    /// How long before the next hand the winnings are paid, so the chip
-    /// count can flash before the new hand begins.
-    static let awardLead: TimeInterval = 1.5
+    /// How long before the next hand the chips start flying to the winners:
+    /// time for the flight, then the new chip count's flashes, before the
+    /// new hand begins.
+    static let awardLead: TimeInterval = 2.6
+    /// How long the chips take to fly from the pot to the winners, including
+    /// the stagger between chips. The winnings are paid when they land.
+    static let chipFlightDuration: TimeInterval = 1.1
     /// The server's pause between hands, if `hand.ended` doesn't say.
     static let defaultHandPause: TimeInterval = 10
 
-    /// When to pay the winnings: shortly before the next hand starts.
+    /// When the chips start flying to the winners: shortly before the next
+    /// hand starts.
     var awardAt: Date? {
         guard let shown = resultShownAt, !pendingStacks.isEmpty else { return nil }
         if let next = nextHandStartsAt, next.timeIntervalSince(shown) > Self.awardLead {
             return next.addingTimeInterval(-Self.awardLead)
         }
         return shown.addingTimeInterval(Self.defaultHandPause - Self.awardLead)
+    }
+
+    /// Goes up each time the pot's chips fly to the winners, so the view can
+    /// animate them.
+    var chipFlight = 0
+
+    /// Sends the pot's chips flying to the winners: the pot clears now, and
+    /// `awardWinnings()` pays them when the chips land.
+    mutating func startChipFlight() {
+        guard !pendingStacks.isEmpty, pot > 0 else { return }
+        chipFlight += 1
+        pot = 0
     }
 
     /// Adds the winnings to the winners' chip counts (flashing them) and

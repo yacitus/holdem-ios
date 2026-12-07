@@ -259,8 +259,8 @@ final class GameSession {
         }
     }
 
-    /// Pays the winnings shortly before the next hand, once the result and
-    /// its progress bar have been shown. (`hand.ended` says when the next
+    /// Pays the winnings shortly before the next hand, once the result has
+    /// been shown: the chips fly to the winners, then their counts update. (`hand.ended` says when the next
     /// hand starts, so it reschedules.)
     private func scheduleAward() {
         awardTask?.cancel()
@@ -268,6 +268,10 @@ final class GameSession {
         awardTask = Task { [weak self] in
             let delay = at.timeIntervalSinceNow
             if delay > 0 { try? await Task.sleep(for: .seconds(delay)) }
+            guard !Task.isCancelled else { return }
+            // The chips fly from the pot to the winners; pay when they land.
+            self?.table.startChipFlight()
+            try? await Task.sleep(for: .seconds(TableState.chipFlightDuration))
             guard !Task.isCancelled else { return }
             self?.table.awardWinnings()
         }

@@ -49,6 +49,14 @@ struct TableView: View {
                     }
                 }
 
+                // The pot's chips flying to the winners' chip counts.
+                ChipFlight(trigger: table.chipFlight, from: center,
+                           targets: table.winners.map { winner in
+                               let seat = spots(for: winner.seat, center: center, radiusX: radiusX, radiusY: radiusY).seat
+                               return CGPoint(x: seat.x,
+                                              y: seat.y + SeatView.chipCountOffset(isYou: winner.seat == table.yourSeat))
+                           })
+
                 // Opponents' folded cards, thrown in toward the middle. (The
                 // app user keeps theirs until the next hand.)
                 ForEach(table.seats.filter { $0.seat != table.yourSeat }) { seat in
@@ -181,9 +189,6 @@ private struct CenterView: View {
                             }
                         }
                     }
-                    if let shown = table.resultShownAt, let awardAt = table.awardAt {
-                        AwardProgressBar(start: shown, end: awardAt)
-                    }
                 }
                 .multilineTextAlignment(.center)
             }
@@ -259,27 +264,78 @@ private struct ThrownInCards: View {
     }
 }
 
-/// Fills from `start` to `end`: the wait before the winnings are paid.
-private struct AwardProgressBar: View {
-    let start: Date
-    let end: Date
+/// The pot's chips flying from the middle of the table to each winner's
+/// avatar, a few at a time, each time `trigger` goes up.
+private struct ChipFlight: View {
+    let trigger: Int
+    let from: CGPoint
+    let targets: [CGPoint]
+
+    static let chipsPerWinner = 6
+    /// Each chip's flight, and the gap between chips leaving.
+    static let flight: TimeInterval = 0.75
+    static let stagger: TimeInterval = 0.06
+
+    /// Per chip: 0 in the pot, 1 at the winner.
+    @State private var progress: [CGFloat] = []
+    @State private var flying: [CGPoint] = []
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 30)) { context in
-            let total = max(end.timeIntervalSince(start), 0.1)
-            let progress = min(max(context.date.timeIntervalSince(start) / total, 0), 1)
-            Capsule()
-                .fill(Color.black.opacity(0.25))
-                .overlay(alignment: .leading) {
-                    GeometryReader { geometry in
-                        Capsule()
-                            .fill(Color.white)
-                            .frame(width: geometry.size.width * progress)
-                    }
-                }
-                .frame(width: 140, height: 6)
+        ZStack {
+            ForEach(Array(progress.indices), id: \.self) { index in
+                let target = flying[index / Self.chipsPerWinner]
+                // A little spread, so the chips don't stack exactly.
+                let spread = Self.spread(index % Self.chipsPerWinner)
+                let start = CGPoint(x: from.x + spread.x, y: from.y + spread.y)
+                let p = progress[index]
+                // Fully visible the whole way; they're removed once all have landed.
+                ChipView()
+                    .position(x: start.x + (target.x - start.x) * p, y: start.y + (target.y - start.y) * p)
+            }
         }
+        .allowsHitTesting(false)
         .accessibilityHidden(true)
+        .onChange(of: trigger) { old, new in
+            guard new > old, !targets.isEmpty else { return }
+            Task { await fly() }
+        }
+    }
+
+    private func fly() async {
+        flying = targets
+        progress = Array(repeating: 0, count: targets.count * Self.chipsPerWinner)
+        // Let the chips appear in the pot before they move.
+        try? await Task.sleep(for: .milliseconds(30))
+        for index in progress.indices {
+            let order = Double(index % Self.chipsPerWinner)
+            withAnimation(.easeInOut(duration: Self.flight).delay(order * Self.stagger)) {
+                progress[index] = 1
+            }
+        }
+        let total = Self.flight + Self.stagger * Double(Self.chipsPerWinner)
+        try? await Task.sleep(for: .seconds(total + 0.1))
+        progress = []
+        flying = []
+    }
+
+    private static func spread(_ i: Int) -> CGPoint {
+        let offsets: [CGPoint] = [
+            CGPoint(x: 0, y: 0), CGPoint(x: -10, y: 4), CGPoint(x: 10, y: -3),
+            CGPoint(x: -4, y: -8), CGPoint(x: 6, y: 8), CGPoint(x: -12, y: -4),
+        ]
+        return offsets[i % offsets.count]
+    }
+}
+
+/// A poker chip: a gold disc with a white dashed edge.
+private struct ChipView: View {
+    var body: some View {
+        Circle()
+            .fill(Color(red: 0.95, green: 0.7, blue: 0.1))
+            .overlay(Circle().strokeBorder(Color.white, style: StrokeStyle(lineWidth: 2.5, dash: [3, 3])))
+            .overlay(Circle().strokeBorder(Color.black.opacity(0.3), lineWidth: 0.5))
+            .frame(width: 16, height: 16)
+            .shadow(color: .black.opacity(0.3), radius: 1, y: 1)
     }
 }
 
@@ -299,10 +355,20 @@ private struct SeatView: View {
         return avatarSize / 2 - cardsOverlap + height / 2
     }
     static let opponentCardWidth: CGFloat = 24
+    static let yourCardWidth: CGFloat = 34
+
+    /// How far below the avatar's center the chip count (the second line of
+    /// the name label) is centered: past the cards, the label's padding,
+    /// and the name.
+    static func chipCountOffset(isYou: Bool) -> CGFloat {
+        let cardsDrop = CardView.height(forWidth: isYou ? yourCardWidth : opponentCardWidth) - cardsOverlap
+        let captionLine: CGFloat = 15
+        return avatarSize / 2 + cardsDrop + 2 + 3 + captionLine + captionLine / 2
+    }
     /// How far the cards hang overlapping the avatar's bottom edge.
     static let cardsOverlap: CGFloat = 8
 
-    private var cardWidth: CGFloat { isYou ? 34 : Self.opponentCardWidth }
+    private var cardWidth: CGFloat { isYou ? Self.yourCardWidth : Self.opponentCardWidth }
     /// How far below the avatar's bottom the cards are moved, so only
     /// `cardsOverlap` points of them cover it.
     private var cardsDrop: CGFloat { CardView.height(forWidth: cardWidth) - Self.cardsOverlap }
