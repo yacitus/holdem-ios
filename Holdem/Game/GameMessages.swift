@@ -17,6 +17,8 @@ nonisolated struct ServerEnvelope: Decodable, Sendable {
     let seq: Int?
     let requestId: String?
     let error: ErrorBody?
+    /// When the server sent the message.
+    let ts: Date?
 }
 
 /// Decodes a message's `data` as `T`.

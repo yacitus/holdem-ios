@@ -162,7 +162,14 @@ private struct SeatView: View {
     /// Room for everything: the avatar and cards, name label, action label,
     /// and countdown. It's fixed, and the content is top-aligned, so the
     /// avatar doesn't move when the labels below it change.
-    static let height: CGFloat = 144
+    static let height: CGFloat = 150
+    /// How far the cards hang overlapping the avatar's bottom edge.
+    static let cardsOverlap: CGFloat = 8
+
+    private var cardWidth: CGFloat { isYou ? 34 : 24 }
+    /// How far below the avatar's bottom the cards are moved, so only
+    /// `cardsOverlap` points of them cover it.
+    private var cardsDrop: CGFloat { CardView.height(forWidth: cardWidth) - Self.cardsOverlap }
 
     private var isYou: Bool { seat.seat == table.yourSeat }
     private var isTheirTurn: Bool { table.toAct?.seat == seat.seat }
@@ -170,13 +177,22 @@ private struct SeatView: View {
     var body: some View {
         VStack(spacing: 2) {
             ZStack(alignment: .bottom) {
+                // Faded when out of the hand, gray when disconnected (bots have
+                // no connection of their own). Only the picture: the turn timer
+                // and ring on top keep their colors.
                 AvatarView(url: seat.avatarUrl.map(Self.smallAvatar), size: Self.avatarSize)
-                    .overlay(Circle().strokeBorder(isTheirTurn ? Color.yellow : Color.white, lineWidth: isTheirTurn ? 3 : 1))
                     .opacity(seat.isEliminated || seat.status == "folded" ? 0.4 : 1)
                     .grayscale(seat.connected ? 0 : 1)
-                cards.offset(y: 16)
+                    .overlay {
+                        if isTheirTurn, let deadline = table.toAct?.deadline {
+                            TurnTimer(deadline: deadline, length: table.turnLength)
+                        }
+                    }
+                    .overlay(Circle().strokeBorder(isTheirTurn ? Color.yellow : Color.white, lineWidth: isTheirTurn ? 3 : 1))
+                // The cards overlap only the bottom edge of the avatar.
+                cards.offset(y: cardsDrop)
             }
-            .padding(.bottom, 16)
+            .padding(.bottom, cardsDrop)
 
             // A white label so the name and chips stand out on the felt.
             // The colors are fixed so it reads the same in dark mode.
@@ -199,13 +215,11 @@ private struct SeatView: View {
                     .font(.caption2.weight(.bold))
                     .padding(.horizontal, 6)
                     .padding(.vertical, 2)
-                    .background(Capsule().fill(Color.black.opacity(0.75)))
+                    // Red when the server acted for the player because their turn ran out.
+                    .background(Capsule().fill(seat.lastActionTimedOut ? Color.red : Color.black.opacity(0.75)))
                     .foregroundStyle(.white)
                     .transition(.scale.combined(with: .opacity))
                     .id(action)
-            }
-            if isTheirTurn, let deadline = table.toAct?.deadline {
-                Countdown(deadline: deadline)
             }
         }
         .frame(width: 96, height: Self.height, alignment: .top)
@@ -232,7 +246,7 @@ private struct SeatView: View {
         if let shown {
             HStack(spacing: -10) {
                 ForEach(Array(shown.enumerated()), id: \.offset) { index, card in
-                    CardView(card: card, width: isYou ? 34 : 24)
+                    CardView(card: card, width: cardWidth)
                         .rotationEffect(.degrees(index == 0 ? -6 : 6))
                 }
             }
@@ -324,16 +338,52 @@ private struct PositionMarker: View {
     }
 }
 
-/// Seconds left until a deadline.
-struct Countdown: View {
+/// A turn's time running out: a translucent wedge over the avatar that
+/// starts at 12 o'clock and grows clockwise until the deadline. The whole
+/// wedge is one color: green for the first third of the turn, then yellow,
+/// then red for the last third.
+private struct TurnTimer: View {
     let deadline: Date
+    /// The turn's full length, in seconds.
+    let length: TimeInterval
+
+    /// Bright, so they stand out on any avatar and on the felt.
+    private static let colors: [Color] = [
+        Color(red: 0.1, green: 0.95, blue: 0.3),
+        Color(red: 1, green: 0.85, blue: 0),
+        Color(red: 1, green: 0.2, blue: 0.15),
+    ]
 
     var body: some View {
-        TimelineView(.periodic(from: .now, by: 1)) { context in
-            let seconds = max(0, Int(deadline.timeIntervalSince(context.date).rounded(.up)))
-            Text("\(seconds)s")
-                .font(.caption2.monospacedDigit())
-                .foregroundStyle(seconds <= 5 ? .red : .secondary)
+        TimelineView(.animation(minimumInterval: 1.0 / 30)) { context in
+            let remaining = deadline.timeIntervalSince(context.date)
+            // A reconnect can leave more time than the assumed length.
+            let total = max(length, remaining, 1)
+            let elapsed = min(max(1 - remaining / total, 0), 1)
+            let third = min(Int(elapsed * 3), 2)
+            Wedge(from: 0, to: elapsed)
+                .fill(Self.colors[third].opacity(0.8))
         }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
+/// A slice of a circle, from one fraction of a full turn to another,
+/// measured clockwise from 12 o'clock.
+nonisolated private struct Wedge: Shape {
+    var from: Double
+    var to: Double
+
+    func path(in rect: CGRect) -> Path {
+        let center = CGPoint(x: rect.midX, y: rect.midY)
+        var path = Path()
+        path.move(to: center)
+        // With y pointing down, increasing angles go clockwise on screen.
+        path.addArc(center: center, radius: min(rect.width, rect.height) / 2,
+                    startAngle: .degrees(-90 + from * 360), endAngle: .degrees(-90 + to * 360),
+                    clockwise: false)
+        path.closeSubpath()
+        return path
     }
 }

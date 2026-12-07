@@ -6,7 +6,9 @@ struct CardView: View {
     let card: String?
     var width: CGFloat = 36
 
-    private var height: CGFloat { width * 1.4 }
+    private var height: CGFloat { Self.height(forWidth: width) }
+
+    static func height(forWidth width: CGFloat) -> CGFloat { width * 1.4 }
 
     var body: some View {
         ZStack {

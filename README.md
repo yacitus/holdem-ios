@@ -62,7 +62,7 @@ compiled only in Debug builds.
 
 | Scenario | What it shows |
 |---|---|
-| `preflop` | Bets out, and the user to act (the action bar shows). The default. |
+| `preflop` | Bets out, a bot's fold that timed out, and the user to act (the action bar shows). The default. |
 | `flop` | The flop, with a bot to act. |
 | `river` | All five cards out, with bets on them and a bot to act. |
 | `showdown` | The full board, revealed cards, and the result. |

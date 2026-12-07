@@ -46,8 +46,10 @@ enum TablePreview {
     static func table(_ scenario: Scenario, button: Int = 4) -> TableState {
         var table = TableState(gameId: "gme_preview", yourSeat: 2)
         let sb = (button + 1) % 5, bb = (button + 2) % 5
+        // The bots show as not connected, as in real snapshots: they have no
+        // WebSocket of their own.
         var events = [
-            #"{"type":"game.snapshot","gameId":"gme_preview","data":{"gameId":"gme_preview","gameTypeId":"gt_test_bots","status":"in_progress","seq":1,"blinds":{"level":1,"smallBlind":10,"bigBlind":20},"seats":[{"seat":0,"username":"bot_a","stack":1000,"status":"active"},{"seat":1,"username":"bot_b","stack":1000,"status":"active"},{"seat":2,"username":"You","stack":1000,"status":"active"},{"seat":3,"username":"bot_c","stack":1000,"status":"active"},{"seat":4,"username":"bot_d","stack":1000,"status":"active"}],"yourSeat":2,"hand":null,"standings":null}}"#,
+            #"{"type":"game.snapshot","gameId":"gme_preview","data":{"gameId":"gme_preview","gameTypeId":"gt_test_bots","status":"in_progress","seq":1,"blinds":{"level":1,"smallBlind":10,"bigBlind":20},"seats":[{"seat":0,"username":"bot_a","stack":1000,"status":"active","connected":false},{"seat":1,"username":"bot_b","stack":1000,"status":"active","connected":false},{"seat":2,"username":"You","stack":1000,"status":"active"},{"seat":3,"username":"bot_c","stack":1000,"status":"active","connected":false},{"seat":4,"username":"bot_d","stack":1000,"status":"active","connected":false}],"yourSeat":2,"hand":null,"standings":null}}"#,
             #"{"type":"hand.started","seq":2,"data":{"handNumber":1,"buttonSeat":\#(button),"smallBlindSeat":\#(sb),"bigBlindSeat":\#(bb),"smallBlind":10,"bigBlind":20,"stacks":{"0":1000,"1":1000,"2":1000,"3":1000,"4":1000}}}"#,
             #"{"type":"blinds.posted","seq":3,"data":{"posts":[{"seat":\#(sb),"type":"small_blind","amount":10},{"seat":\#(bb),"type":"big_blind","amount":20}],"pot":30}}"#,
             #"{"type":"cards.dealt","seq":4,"data":{"holeCards":["As","Kd"],"seatsDealt":[0,1,2,3,4]}}"#,
@@ -78,7 +80,8 @@ enum TablePreview {
         case .preflop:
             events += [
                 acted(others[0], "raise", bet: 60, stack: 940, pot: 90),
-                acted(others[1], "fold", bet: 0, stack: 1000, pot: 90),
+                // A timed-out fold, to show its red label.
+                acted(others[1], "fold", bet: 0, stack: 1000, pot: 90, timedOut: true),
                 #"{"type":"action.required","seq":100,"data":{"seat":2,"actionId":"act_1_2","deadline":"\#(deadlineText)","timeoutAction":"fold","legalActions":{"toCall":60,"actions":[{"action":"fold"},{"action":"call","amount":60},{"action":"raise","min":100,"max":1000},{"action":"all_in","amount":1000}]}}}"#,
             ]
         case .folded:
@@ -167,8 +170,9 @@ enum TablePreview {
         return #"{"type":"game.snapshot","data":{"gameId":"gme_preview","gameTypeId":"gt_test_bots","status":"in_progress","seq":1,"blinds":{"level":4,"smallBlind":40,"bigBlind":80},"seats":[\#(seats.joined(separator: ","))],"yourSeat":2,"hand":null,"standings":null}}"#
     }
 
-    private static func acted(_ seat: Int, _ action: String, bet: Int, stack: Int, pot: Int) -> String {
-        #"{"type":"player.acted","seq":0,"data":{"seat":\#(seat),"action":"\#(action)","streetBet":\#(bet),"stack":\#(stack),"pot":\#(pot)}}"#
+    private static func acted(_ seat: Int, _ action: String, bet: Int, stack: Int, pot: Int,
+                              timedOut: Bool = false) -> String {
+        #"{"type":"player.acted","seq":0,"data":{"seat":\#(seat),"action":"\#(action)","streetBet":\#(bet),"stack":\#(stack),"pot":\#(pot),"auto":\#(timedOut)}}"#
     }
 }
 

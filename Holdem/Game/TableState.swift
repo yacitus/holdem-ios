@@ -13,7 +13,12 @@ nonisolated struct TableSeat: Identifiable, Sendable, Equatable {
     var hasCards = false
     var finishPlace: Int?
     /// The seat's latest action in this betting round, e.g. "Raise to 120".
-    var lastAction: String?
+    var lastAction: String? {
+        // A new label (or none) starts out as not timed out.
+        didSet { lastActionTimedOut = false }
+    }
+    /// The last action was applied because the player's turn timed out.
+    var lastActionTimedOut = false
     /// Hole cards shown at showdown or in an all-in run-out.
     var revealed: [String]?
     var bestHand: String?
@@ -41,6 +46,8 @@ nonisolated struct TableState: Sendable, Equatable {
     var pot = 0
     var yourHoleCards: [String]?
     var toAct: ToAct?
+    /// How long the current turn lasts, for drawing its timer.
+    var turnLength = TableState.defaultTurnLength
     /// Filled in only while it's the app user's turn.
     var legalActions: LegalActions?
     /// What happened at the end of the hand, e.g. "Bot 3 wins 400 (Two Pair)".
@@ -60,6 +67,10 @@ nonisolated struct TableState: Sendable, Equatable {
     var yourSeatIfOut: TableSeat? {
         yourSeat.flatMap { seat($0) }.flatMap { $0.isEliminated ? $0 : nil }
     }
+
+    /// The turn length when the app doesn't know it, e.g. after reconnecting
+    /// in the middle of a turn: the server's 30 seconds.
+    static let defaultTurnLength: TimeInterval = 30
 
     func seat(_ number: Int) -> TableSeat? { seats.first { $0.seat == number } }
 
@@ -149,6 +160,13 @@ nonisolated struct TableState: Sendable, Equatable {
             let event = try decode(ActionRequiredEvent.self)
             toAct = ToAct(seat: event.seat, actionId: event.actionId, deadline: event.deadline,
                           timeoutAction: event.timeoutAction)
+            // The turn runs from when the server sent this to the deadline.
+            let sent = (try? JSONCoding.makeDecoder().decode(ServerEnvelope.self, from: data))?.ts
+            if let deadline = event.deadline, let sent, deadline > sent {
+                turnLength = deadline.timeIntervalSince(sent)
+            } else {
+                turnLength = Self.defaultTurnLength
+            }
             legalActions = event.seat == yourSeat ? event.legalActions : nil
         case "player.acted":
             playerActed(try decode(PlayerActedEvent.self))
@@ -243,6 +261,7 @@ nonisolated struct TableState: Sendable, Equatable {
                 $0.status = "all_in"
             }
             $0.lastAction = Self.describe(event, previousBet: previousBet)
+            $0.lastActionTimedOut = event.auto == true
         }
         pot = event.pot
         toAct = nil
@@ -285,18 +304,15 @@ nonisolated struct TableState: Sendable, Equatable {
     }
 
     static func describe(_ event: PlayerActedEvent, previousBet: Int) -> String {
-        var text: String
         switch event.action {
-        case "fold": text = "Fold"
-        case "check": text = "Check"
-        case "call": text = "Call \(event.streetBet - previousBet)"
-        case "bet": text = "Bet \(event.streetBet)"
-        case "raise": text = "Raise to \(event.streetBet)"
-        case "all_in": text = "All-in \(event.streetBet)"
-        default: text = event.action
+        case "fold": "Fold"
+        case "check": "Check"
+        case "call": "Call \(event.streetBet - previousBet)"
+        case "bet": "Bet \(event.streetBet)"
+        case "raise": "Raise to \(event.streetBet)"
+        case "all_in": "All-in \(event.streetBet)"
+        default: event.action
         }
-        if event.auto == true { text += " (timed out)" }
-        return text
     }
 
     /// `two_pair` → "Two pair".
