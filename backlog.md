@@ -1,3 +1,2 @@
-- draw the pot amount as black text on a white background, a little bit bigger
 - checkbox buttons to pre-select check or fold before your turn
 - allow user to move avatar image to center it

@@ -141,9 +141,14 @@ private struct CenterView: View {
     var body: some View {
         VStack(spacing: 8) {
             if table.pot > 0 {
-                Text("Pot \(table.pot)")
-                    .font(.headline.monospacedDigit())
-                    .foregroundStyle(.white)
+                // Plain digits, like the chip counts and bets.
+                Text(verbatim: "Pot \(table.pot)")
+                    .font(.title3.weight(.bold).monospacedDigit())
+                    .foregroundStyle(.black)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 3)
+                    .background(RoundedRectangle(cornerRadius: 7).fill(Color.white))
+                    .shadow(color: .black.opacity(0.2), radius: 2, y: 1)
             }
             HStack(spacing: 4) {
                 ForEach(Array(table.board.enumerated()), id: \.offset) { index, card in
