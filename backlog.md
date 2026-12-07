@@ -1,2 +1,5 @@
+- reduce the delay at the start of a game
+- reduce the per-turn maximum to 21 seconds
+- when a player folds, animate their cards spinning (face down) towards the center of the table
 - checkbox buttons to pre-select check or fold before your turn
 - allow user to move avatar image to center it
