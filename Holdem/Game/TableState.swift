@@ -22,6 +22,9 @@ nonisolated struct TableSeat: Identifiable, Sendable, Equatable {
     /// Hole cards shown at showdown or in an all-in run-out.
     var revealed: [String]?
     var bestHand: String?
+    /// Goes up each time the seat is paid winnings, so the view can flash
+    /// the new chip count.
+    var winningsFlash = 0
 
     var id: Int { seat }
     var isEliminated: Bool { status == "eliminated" }
@@ -50,8 +53,15 @@ nonisolated struct TableState: Sendable, Equatable {
     var turnLength = TableState.defaultTurnLength
     /// Filled in only while it's the app user's turn.
     var legalActions: LegalActions?
-    /// What happened at the end of the hand, e.g. "Bot 3 wins 400 (Two Pair)".
-    var result: String?
+    /// Who won the hand just finished, one entry per player.
+    var winners: [Winner] = []
+    /// The chip counts after the pot is paid out, held back from the seats
+    /// until `awardWinnings()` so the result can be shown first.
+    var pendingStacks: [Int: Int] = [:]
+    /// When the result was shown, and when the server starts the next hand
+    /// (from `hand.ended`): the progress bar fills in between.
+    var resultShownAt: Date?
+    var nextHandStartsAt: Date?
     var standings: [Standing]?
     /// The last game event's `seq`.
     var lastSeq = 0
@@ -59,6 +69,38 @@ nonisolated struct TableState: Sendable, Equatable {
     init(gameId: String, yourSeat: Int?) {
         self.gameId = gameId
         self.yourSeat = yourSeat
+    }
+
+    struct Winner: Equatable, Sendable {
+        let seat: Int
+        let amount: Int
+        /// e.g. "Straight, Ace High", or nil when everyone else folded.
+        let hand: String?
+    }
+
+    /// How long before the next hand the winnings are paid, so the chip
+    /// count can flash before the new hand begins.
+    static let awardLead: TimeInterval = 1.5
+    /// The server's pause between hands, if `hand.ended` doesn't say.
+    static let defaultHandPause: TimeInterval = 10
+
+    /// When to pay the winnings: shortly before the next hand starts.
+    var awardAt: Date? {
+        guard let shown = resultShownAt, !pendingStacks.isEmpty else { return nil }
+        if let next = nextHandStartsAt, next.timeIntervalSince(shown) > Self.awardLead {
+            return next.addingTimeInterval(-Self.awardLead)
+        }
+        return shown.addingTimeInterval(Self.defaultHandPause - Self.awardLead)
+    }
+
+    /// Adds the winnings to the winners' chip counts (flashing them) and
+    /// clears the pot. Does nothing if they've been paid already.
+    mutating func awardWinnings() {
+        guard !pendingStacks.isEmpty else { return }
+        for (seat, stack) in pendingStacks { update(seat) { $0.stack = stack } }
+        for winner in winners { update(winner.seat) { $0.winningsFlash += 1 } }
+        pendingStacks = [:]
+        pot = 0
     }
 
     var isYourTurn: Bool { toAct != nil && toAct?.seat == yourSeat && legalActions != nil }
@@ -198,6 +240,7 @@ nonisolated struct TableState: Sendable, Equatable {
         case "hand.ended":
             toAct = nil
             legalActions = nil
+            nextHandStartsAt = try decode(HandEndedEvent.self).nextHandStartsAt
         case "blinds.increased":
             // The new blinds start with the next hand, and `hand.started` carries them.
             break
@@ -224,6 +267,11 @@ nonisolated struct TableState: Sendable, Equatable {
     }
 
     private mutating func handStarted(_ event: HandStartedEvent) {
+        // Normally paid already, just before the hand starts.
+        awardWinnings()
+        winners = []
+        resultShownAt = nil
+        nextHandStartsAt = nil
         handNumber = event.handNumber
         buttonSeat = event.buttonSeat
         smallBlindSeat = event.smallBlindSeat
@@ -235,7 +283,6 @@ nonisolated struct TableState: Sendable, Equatable {
         yourHoleCards = nil
         toAct = nil
         legalActions = nil
-        result = nil
         for index in seats.indices {
             var seat = seats[index]
             if let stack = event.stacks[String(seat.seat)] { seat.stack = stack }
@@ -269,33 +316,38 @@ nonisolated struct TableState: Sendable, Equatable {
     }
 
     private mutating func potAwarded(_ event: PotAwardedEvent) {
-        for (key, stack) in event.stacks {
-            if let seat = Int(key) { update(seat) { $0.stack = stack } }
-        }
+        // The chip counts change only when `awardWinnings()` pays them, after
+        // the result has been shown. Until then the pot stays on the table.
+        pendingStacks = Dictionary(uniqueKeysWithValues: event.stacks.compactMap { key, stack in
+            Int(key).map { ($0, stack) }
+        })
         for index in seats.indices { seats[index].streetBet = 0 }
-        pot = 0
         toAct = nil
         legalActions = nil
+        resultShownAt = .now
+        nextHandStartsAt = nil
 
-        // One line per winner. A player who wins more than one pot (the main
-        // pot and a side pot) gets their total, not a line for each pot.
-        var winners: [(seat: Int, amount: Int, hand: String?)] = []
+        // One entry per winner. A player who wins more than one pot (the main
+        // pot and a side pot) gets their total, not an entry for each pot.
+        var winners: [Winner] = []
         for pot in event.pots {
             for winner in pot.winners {
                 if let index = winners.firstIndex(where: { $0.seat == winner.seat }) {
-                    winners[index].amount += winner.amount
+                    let previous = winners[index]
+                    winners[index] = Winner(seat: previous.seat, amount: previous.amount + winner.amount,
+                                            hand: previous.hand)
                 } else {
                     let hand = seat(winner.seat)?.bestHand ?? pot.winningHand.map(Self.handName)
-                    winners.append((winner.seat, winner.amount, hand))
+                    winners.append(Winner(seat: winner.seat, amount: winner.amount, hand: hand))
                 }
             }
         }
-        result = winners.map { winner in
-            let verb = winner.seat == yourSeat ? "win" : "wins"
-            var line = "\(name(of: winner.seat)) \(verb) \(winner.amount)"
-            if let hand = winner.hand { line += "\n(\(hand))" }
-            return line
-        }.joined(separator: "\n")
+        self.winners = winners
+    }
+
+    /// "bot 4 wins 88", or "You win 88".
+    func winText(_ winner: Winner) -> String {
+        "\(name(of: winner.seat)) \(winner.seat == yourSeat ? "win" : "wins") \(winner.amount)"
     }
 
     private mutating func update(_ seat: Int, _ change: (inout TableSeat) -> Void) {

@@ -143,13 +143,56 @@ private struct CenterView: View {
             }
             .frame(minHeight: 56)
             .animation(.easeOut(duration: 0.25), value: table.board)
-            if let result = table.result {
-                Text(result)
-                    .font(.subheadline.weight(.semibold))
-                    .multilineTextAlignment(.center)
-                    .foregroundStyle(.black)
+            if !table.winners.isEmpty {
+                VStack(spacing: 6) {
+                    ForEach(table.winners, id: \.seat) { winner in
+                        VStack(spacing: 2) {
+                            // The winner and amount stand out on white.
+                            Text(table.winText(winner))
+                                .font(.subheadline.weight(.bold).monospacedDigit())
+                                .foregroundStyle(.black)
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 3)
+                                .background(RoundedRectangle(cornerRadius: 6).fill(Color.white))
+                                .shadow(color: .black.opacity(0.2), radius: 2, y: 1)
+                            if let hand = winner.hand {
+                                Text("(\(hand))")
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(.black)
+                            }
+                        }
+                    }
+                    if let shown = table.resultShownAt, let awardAt = table.awardAt {
+                        AwardProgressBar(start: shown, end: awardAt)
+                    }
+                }
+                .multilineTextAlignment(.center)
             }
         }
+    }
+}
+
+/// Fills from `start` to `end`: the wait before the winnings are paid.
+private struct AwardProgressBar: View {
+    let start: Date
+    let end: Date
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1.0 / 30)) { context in
+            let total = max(end.timeIntervalSince(start), 0.1)
+            let progress = min(max(context.date.timeIntervalSince(start) / total, 0), 1)
+            Capsule()
+                .fill(Color.black.opacity(0.25))
+                .overlay(alignment: .leading) {
+                    GeometryReader { geometry in
+                        Capsule()
+                            .fill(Color.white)
+                            .frame(width: geometry.size.width * progress)
+                    }
+                }
+                .frame(width: 140, height: 6)
+        }
+        .accessibilityHidden(true)
     }
 }
 
@@ -170,6 +213,8 @@ private struct SeatView: View {
     /// How far below the avatar's bottom the cards are moved, so only
     /// `cardsOverlap` points of them cover it.
     private var cardsDrop: CGFloat { CardView.height(forWidth: cardWidth) - Self.cardsOverlap }
+
+    @State private var flashOn = false
 
     private var isYou: Bool { seat.seat == table.yourSeat }
     private var isTheirTurn: Bool { table.toAct?.seat == seat.seat }
@@ -204,6 +249,10 @@ private struct SeatView: View {
                 Text(seat.isEliminated ? placeText : "\(seat.stack)")
                     .font(.caption.monospacedDigit())
                     .foregroundStyle(Color(white: 0.3))
+                    // Flashes three times when the seat is paid winnings.
+                    .padding(.horizontal, 3)
+                    .background(RoundedRectangle(cornerRadius: 3).fill(Color.yellow.opacity(flashOn ? 1 : 0)))
+                    .scaleEffect(flashOn ? 1.25 : 1)
             }
             .padding(.horizontal, 8)
             .padding(.vertical, 3)
@@ -224,7 +273,20 @@ private struct SeatView: View {
         }
         .frame(width: 96, height: Self.height, alignment: .top)
         .animation(.spring(duration: 0.3), value: seat.lastAction)
+        .onChange(of: seat.winningsFlash) { _, _ in
+            Task { await flash() }
+        }
         .accessibilityElement(children: .combine)
+    }
+
+    /// Three flashes of the chip count, about 1.2 seconds in all.
+    private func flash() async {
+        for _ in 0..<3 {
+            withAnimation(.easeOut(duration: 0.12)) { flashOn = true }
+            try? await Task.sleep(for: .milliseconds(200))
+            withAnimation(.easeIn(duration: 0.12)) { flashOn = false }
+            try? await Task.sleep(for: .milliseconds(200))
+        }
     }
 
     private var placeText: String {

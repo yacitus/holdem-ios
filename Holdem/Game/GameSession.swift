@@ -54,6 +54,8 @@ final class GameSession {
     /// Game events received during a run-out and not shown yet, in order.
     private var heldEvents: [(type: String, data: Data)] = []
     private var heldEventsTask: Task<Void, Never>?
+    /// Pays the hand's winnings at `table.awardAt`.
+    private var awardTask: Task<Void, Never>?
 
     init(gameId: String, yourSeat: Int?, seed: Int?, client: APIClient) {
         self.gameId = gameId
@@ -76,6 +78,8 @@ final class GameSession {
         heldEventsTask?.cancel()
         heldEventsTask = nil
         heldEvents = []
+        awardTask?.cancel()
+        awardTask = nil
         receiveLoop?.cancel()
         receiveLoop = nil
         task?.cancel(with: .normalClosure, reason: nil)
@@ -248,9 +252,24 @@ final class GameSession {
                 actionError = nil
             }
             if type == "hand.ended" { inRunOut = false }
+            if type == "pot.awarded" || type == "hand.ended" { scheduleAward() }
         } catch {
             // A message the app can't read: get a fresh snapshot instead of guessing.
             resync(from: 0)
+        }
+    }
+
+    /// Pays the winnings shortly before the next hand, once the result and
+    /// its progress bar have been shown. (`hand.ended` says when the next
+    /// hand starts, so it reschedules.)
+    private func scheduleAward() {
+        awardTask?.cancel()
+        guard let at = table.awardAt else { return }
+        awardTask = Task { [weak self] in
+            let delay = at.timeIntervalSinceNow
+            if delay > 0 { try? await Task.sleep(for: .seconds(delay)) }
+            guard !Task.isCancelled else { return }
+            self?.table.awardWinnings()
         }
     }
 
