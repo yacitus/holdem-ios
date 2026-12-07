@@ -48,6 +48,15 @@ struct TableView: View {
                                       y: spots.markers.y + CGFloat(index) * spots.markerStep)
                     }
                 }
+
+                // Opponents' folded cards, thrown in toward the middle. (The
+                // app user keeps theirs until the next hand.)
+                ForEach(table.seats.filter { $0.seat != table.yourSeat }) { seat in
+                    let spots = self.spots(for: seat.seat, center: center, radiusX: radiusX, radiusY: radiusY)
+                    ThrownInCards(foldCount: seat.foldCount,
+                                  from: CGPoint(x: spots.seat.x, y: spots.seat.y + SeatView.opponentCardsCenterOffset),
+                                  to: center)
+                }
             }
         }
     }
@@ -210,6 +219,40 @@ private struct DealtCardView: View {
     }
 }
 
+/// An opponent's two face-down cards flying from their seat to the middle
+/// of the table, spinning and fading, each time `foldCount` goes up.
+private struct ThrownInCards: View {
+    let foldCount: Int
+    let from: CGPoint
+    let to: CGPoint
+    @State private var progress: CGFloat = 0
+    @State private var visible = false
+
+    var body: some View {
+        HStack(spacing: -10) {
+            CardView(card: nil, width: SeatView.opponentCardWidth).rotationEffect(.degrees(-6))
+            CardView(card: nil, width: SeatView.opponentCardWidth).rotationEffect(.degrees(6))
+        }
+        .rotationEffect(.degrees(Double(progress) * 540))
+        .scaleEffect(1 - 0.4 * progress)
+        .opacity(visible ? 1 - 0.8 * Double(progress) : 0)
+        .position(x: from.x + (to.x - from.x) * progress, y: from.y + (to.y - from.y) * progress)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+        .onChange(of: foldCount) { old, new in
+            // Only a fold during play, not a snapshot resetting the count.
+            guard new > old else { return }
+            progress = 0
+            visible = true
+            withAnimation(.easeIn(duration: 0.9)) {
+                progress = 1
+            } completion: {
+                visible = false
+            }
+        }
+    }
+}
+
 /// Fills from `start` to `end`: the wait before the winnings are paid.
 private struct AwardProgressBar: View {
     let start: Date
@@ -244,10 +287,16 @@ private struct SeatView: View {
     /// and countdown. It's fixed, and the content is top-aligned, so the
     /// avatar doesn't move when the labels below it change.
     static let height: CGFloat = 150
+    /// How far below the avatar's center an opponent's cards are centered.
+    static var opponentCardsCenterOffset: CGFloat {
+        let height = CardView.height(forWidth: opponentCardWidth)
+        return avatarSize / 2 - cardsOverlap + height / 2
+    }
+    static let opponentCardWidth: CGFloat = 24
     /// How far the cards hang overlapping the avatar's bottom edge.
     static let cardsOverlap: CGFloat = 8
 
-    private var cardWidth: CGFloat { isYou ? 34 : 24 }
+    private var cardWidth: CGFloat { isYou ? 34 : Self.opponentCardWidth }
     /// How far below the avatar's bottom the cards are moved, so only
     /// `cardsOverlap` points of them cover it.
     private var cardsDrop: CGFloat { CardView.height(forWidth: cardWidth) - Self.cardsOverlap }

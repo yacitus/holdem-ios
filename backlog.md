@@ -1,4 +1,3 @@
-- when a player folds, animate their cards spinning (face down) towards the center of the table
 - make the dealer button a little bigger
 - checkbox buttons to pre-select check or fold before your turn
 - allow user to move avatar image to center it

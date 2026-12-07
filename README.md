@@ -70,3 +70,4 @@ compiled only in Debug builds.
 | `headsup` | Two players left: the button also posts the small blind, so its seat has both markers. |
 | `bigbets` | A four-digit bet at every seat, the widest a bet can be. |
 | `folded` | The user has folded, and the hand goes on without them. |
+| `fold` | The flop, then the bots fold one by one after it opens, showing their cards thrown in. |

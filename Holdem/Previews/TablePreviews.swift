@@ -32,6 +32,9 @@ enum TablePreview {
         case bigbets
         /// The user has folded, and the hand goes on to the flop without them.
         case folded
+        /// The flop; then, after the table opens, the bots fold one by one, to
+        /// show their cards being thrown in.
+        case fold
     }
 
     /// The scenario from the launch arguments, if the app was launched with `-tablePreview`.
@@ -72,6 +75,9 @@ enum TablePreview {
         switch scenario {
         case .headsup:
             break
+        case .fold:
+            // The flop's events; the folds come later (`followUps`).
+            return Self.table(.flop, button: button)
         case .bigbets:
             // Not a real hand (the stacks don't add up), just the widest bets.
             for (offset, seat) in ([2] + others).enumerated() {
@@ -157,6 +163,20 @@ enum TablePreview {
         return table
     }
 
+    /// Events applied one by one after the table opens, for scenarios that
+    /// show an animation.
+    static func followUps(_ scenario: Scenario, button: Int = 4) -> [String] {
+        guard scenario == .fold else { return [] }
+        // The bots still holding cards, other than the one whose turn it is.
+        let table = table(.flop, button: button)
+        let folders = table.seats
+            .filter { $0.hasCards && $0.seat != table.yourSeat && $0.seat != table.toAct?.seat }
+            .map(\.seat)
+        return folders.map { seat in
+            #"{"type":"player.acted","data":{"seat":\#(seat),"action":"fold","streetBet":0,"stack":980,"pot":110}}"#
+        }
+    }
+
     /// A snapshot with only `players` still in; the other three are out.
     private static func headsUpSnapshot(players: [Int]) -> String {
         var place = 5
@@ -180,8 +200,15 @@ enum TablePreview {
 /// navigation bar and a status row, above the action bar. Matching the
 /// layout matters, because the table's size decides where things go.
 struct TablePreviewScreen: View {
-    let table: TableState
+    @State private var table: TableState
+    /// Applied a little apart once the screen appears (`TablePreview.followUps`).
+    private let followUps: [String]
     @State private var tab = 1
+
+    init(table: TableState, followUps: [String] = []) {
+        _table = State(initialValue: table)
+        self.followUps = followUps
+    }
 
     var body: some View {
         TabView(selection: $tab) {
@@ -229,6 +256,12 @@ struct TablePreviewScreen: View {
             .tabItem { Label("Game", systemImage: "suit.spade.fill") }
             .tag(1)
         }
+        .task {
+            for json in followUps {
+                try? await Task.sleep(for: .seconds(1.5))
+                _ = try? table.apply(type: "player.acted", data: Data(json.utf8))
+            }
+        }
     }
 }
 
@@ -237,6 +270,7 @@ struct TablePreviewScreen: View {
 #Preview("River") { TablePreviewScreen(table: TablePreview.table(.river)) }
 #Preview("Showdown") { TablePreviewScreen(table: TablePreview.table(.showdown)) }
 #Preview("You're out") { TablePreviewScreen(table: TablePreview.table(.out)) }
+#Preview("Bots fold") { TablePreviewScreen(table: TablePreview.table(.fold), followUps: TablePreview.followUps(.fold)) }
 #Preview("You folded") { TablePreviewScreen(table: TablePreview.table(.folded)) }
 #Preview("Four-digit bets") { TablePreviewScreen(table: TablePreview.table(.bigbets)) }
 #Preview("Heads-up, your button") { TablePreviewScreen(table: TablePreview.table(.headsup, button: 2)) }

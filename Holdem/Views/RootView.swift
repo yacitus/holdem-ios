@@ -7,7 +7,8 @@ struct RootView: View {
         #if DEBUG
         // `-tablePreview <scenario>` shows a sample table instead (Previews/TablePreviews.swift).
         if let (scenario, button) = TablePreview.launchScenario {
-            TablePreviewScreen(table: TablePreview.table(scenario, button: button))
+            TablePreviewScreen(table: TablePreview.table(scenario, button: button),
+                               followUps: TablePreview.followUps(scenario, button: button))
         } else {
             tabs
         }

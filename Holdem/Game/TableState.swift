@@ -25,6 +25,9 @@ nonisolated struct TableSeat: Identifiable, Sendable, Equatable {
     /// Goes up each time the seat is paid winnings, so the view can flash
     /// the new chip count.
     var winningsFlash = 0
+    /// Goes up each time the seat folds during play, so the view can animate
+    /// the cards being thrown in. (A snapshot starts it over at 0.)
+    var foldCount = 0
 
     var id: Int { seat }
     var isEliminated: Bool { status == "eliminated" }
@@ -311,6 +314,7 @@ nonisolated struct TableState: Sendable, Equatable {
             if event.action == "fold" {
                 $0.status = "folded"
                 $0.hasCards = false
+                $0.foldCount += 1
             } else if event.stack == 0 {
                 $0.status = "all_in"
             }
