@@ -1,5 +1,6 @@
 - translucent clockwise wipe effect on avatar during countdown--changing from green to yellow to red
 - change check button to blue
-- animation on the screen (slider) during pause after a hand ends
+- animation on the screen (slider, chips and chip total update) during pause after a hand ends
+- animate the cards so all three cards of the flop are "dealt" face down and then turned over, and the turn and river are "dealt" face down and then turned over
 - allow user to move avatar image to center it
 - checkbox buttons to pre-select check or fold before your turn
