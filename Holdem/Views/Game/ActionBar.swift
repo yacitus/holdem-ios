@@ -27,7 +27,7 @@ struct ActionBar: View {
                     button("Fold", tint: .red) { act("fold", nil) }
                 }
                 if legal.option("check") != nil {
-                    button("Check", tint: .gray) { act("check", nil) }
+                    button("Check", tint: .blue) { act("check", nil) }
                 }
                 if let call = legal.option("call") {
                     button("Call \(call.amount ?? legal.toCall)", tint: .blue) { act("call", nil) }
