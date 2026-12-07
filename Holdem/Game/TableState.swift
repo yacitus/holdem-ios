@@ -45,6 +45,10 @@ nonisolated struct TableState: Sendable, Equatable {
     var smallBlindSeat: Int?
     var bigBlindSeat: Int?
     var board: [String] = []
+    /// The board cards from this index on were just dealt by `street.dealt`,
+    /// so they're shown face down and flipped. Earlier ones (and a board
+    /// loaded from a snapshot) are shown face up straight away.
+    var newBoardFrom = 0
     /// Every chip bet in this hand, including the current betting round.
     var pot = 0
     var yourHoleCards: [String]?
@@ -145,6 +149,7 @@ nonisolated struct TableState: Sendable, Equatable {
             smallBlindSeat = hand.smallBlindSeat
             bigBlindSeat = hand.bigBlindSeat
             board = hand.board
+            newBoardFrom = board.count
             // `pots` leaves out this betting round's bets, which are per seat.
             pot = hand.pots.reduce(0) { $0 + $1.amount } + seats.reduce(0) { $0 + $1.streetBet }
             yourHoleCards = hand.yourHoleCards
@@ -214,6 +219,7 @@ nonisolated struct TableState: Sendable, Equatable {
             playerActed(try decode(PlayerActedEvent.self))
         case "street.dealt":
             let event = try decode(StreetDealtEvent.self)
+            newBoardFrom = board.count
             board = event.board
             toAct = nil
             legalActions = nil
@@ -279,6 +285,7 @@ nonisolated struct TableState: Sendable, Equatable {
         smallBlind = event.smallBlind
         bigBlind = event.bigBlind
         board = []
+        newBoardFrom = 0
         pot = 0
         yourHoleCards = nil
         toAct = nil

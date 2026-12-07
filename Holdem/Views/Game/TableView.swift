@@ -136,8 +136,12 @@ private struct CenterView: View {
                     .foregroundStyle(.white)
             }
             HStack(spacing: 4) {
-                ForEach(Array(table.board.enumerated()), id: \.offset) { _, card in
-                    CardView(card: card, width: 40)
+                ForEach(Array(table.board.enumerated()), id: \.offset) { index, card in
+                    // Newly dealt cards arrive face down and flip over one by
+                    // one; the flop's three a moment apart.
+                    let order = index - table.newBoardFrom
+                    DealtCardView(card: card, width: 40,
+                                  flipDelay: order >= 0 ? .seconds(0.35 + 0.35 * Double(order)) : nil)
                         .transition(.scale.combined(with: .opacity))
                 }
             }
@@ -169,6 +173,40 @@ private struct CenterView: View {
                 .multilineTextAlignment(.center)
             }
         }
+    }
+}
+
+/// A board card that's dealt face down and then flipped face up, turning
+/// about its vertical axis: the back turns edge-on, then the face turns in.
+private struct DealtCardView: View {
+    let card: String
+    let width: CGFloat
+    @State private var faceUp: Bool
+    @State private var angle: Double = 0
+    private let flipDelay: Duration?
+
+    /// - Parameter flipDelay: when to flip after appearing, or nil to show it
+    ///   face up straight away.
+    init(card: String, width: CGFloat, flipDelay: Duration?) {
+        self.card = card
+        self.width = width
+        self.flipDelay = flipDelay
+        _faceUp = State(initialValue: flipDelay == nil)
+    }
+
+    var body: some View {
+        CardView(card: faceUp ? card : nil, width: width)
+            .rotation3DEffect(.degrees(angle), axis: (x: 0, y: 1, z: 0), perspective: 0.4)
+            .task {
+                guard let flipDelay, !faceUp else { return }
+                try? await Task.sleep(for: flipDelay)
+                guard !Task.isCancelled else { return }
+                withAnimation(.easeIn(duration: 0.18)) { angle = 90 }
+                try? await Task.sleep(for: .seconds(0.18))
+                faceUp = true
+                angle = -90
+                withAnimation(.easeOut(duration: 0.18)) { angle = 0 }
+            }
     }
 }
 

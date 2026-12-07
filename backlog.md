@@ -1,3 +1,2 @@
-- animate the cards so all three cards of the flop are "dealt" face down and then turned over, and the turn and river are "dealt" face down and then turned over
 - checkbox buttons to pre-select check or fold before your turn
 - allow user to move avatar image to center it
