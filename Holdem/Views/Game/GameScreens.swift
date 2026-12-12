@@ -188,6 +188,7 @@ struct GameScreen: View {
                 // size when it appears.
                 .frame(minHeight: GameLayout.bottomPanelHeight)
         }
+        .background { PokerRoomBackground() }
         .navigationTitle("Hold 'em")
         .navigationBarTitleDisplayMode(.inline)
         // The table gets the whole screen; the tabs come back when the user

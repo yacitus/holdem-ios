@@ -1,40 +1,44 @@
 import SwiftUI
 
-/// The table: five seats around an oval, the app user at the bottom, and
-/// the board and pot in the middle. A placeholder design.
+/// The table: a long oval in perspective from the app user's seat at the
+/// near end (`TableGeometry`), five seats around its rim, and the board and
+/// pot in the middle.
 struct TableView: View {
     let table: TableState
 
     var body: some View {
         GeometryReader { geometry in
             let size = geometry.size
-            // The seats' avatars sit on the table's edge, with their cards and
-            // labels hanging below. The table is as tall as it can be: its top
-            // at the top of the space, its bottom leaving room for the app
-            // user's cards and labels, which hang below the bottom edge.
-            let below = SeatView.height - SeatView.avatarSize / 2
-            let radiusY = max(80, (size.height - below - Self.topMargin) / 2)
-            let center = CGPoint(x: size.width / 2, y: Self.topMargin + radiusY)
-            let radiusX = size.width * 0.40
+            // The seats' avatars sit on the table's rim, with their cards and
+            // labels hanging below. The table is as big as it can be: its top
+            // near the top of the space (room for the far seats' avatars), its
+            // bottom leaving room for the app user's cards and labels, which
+            // hang below the near end. It's wider than the space, so the rim
+            // runs off the sides toward the bottom and the narrower far end
+            // still has room for the seats there.
+            let below = SeatView.height(isYou: true) - SeatView.avatarSize(isYou: true) / 2
+            let tableWidth = max(100, size.width * Self.widthFactor)
+            let tableRect = CGRect(x: (size.width - tableWidth) / 2, y: Self.topMargin,
+                                   width: tableWidth,
+                                   height: max(100, size.height - below - Self.topMargin))
+            let table3D = TableGeometry(rect: tableRect)
+            let center = table3D.boardCenter
 
             ZStack {
-                Ellipse()
-                    .fill(Color.green.opacity(0.75).gradient)
-                    .overlay(Ellipse().strokeBorder(Color.brown, lineWidth: 10))
-                    .frame(width: radiusX * 2, height: radiusY * 2)
-                    .position(center)
+                PerspectiveTable(geometry: table3D, size: size)
 
                 CenterView(table: table)
-                    .frame(width: radiusX * 1.6)
+                    .frame(width: size.width * 0.85)
                     .position(center)
 
                 ForEach(table.seats) { seat in
-                    let spots = self.spots(for: seat.seat, center: center, radiusX: radiusX, radiusY: radiusY)
+                    let spots = self.spots(for: seat.seat, table3D: table3D, width: size.width)
+                    let isYou = seat.seat == table.yourSeat
 
                     // Placed so the avatar's center is on the seat's spot.
                     SeatView(seat: seat, table: table)
                         .position(x: spots.seat.x,
-                                  y: spots.seat.y - SeatView.avatarSize / 2 + SeatView.height / 2)
+                                  y: spots.seat.y - SeatView.avatarSize(isYou: isYou) / 2 + SeatView.height(isYou: isYou) / 2)
 
                     // A fixed-width box, so the chip icon stays at the same place
                     // next to the avatar whatever the amount's width.
@@ -44,15 +48,15 @@ struct TableView: View {
 
                     ForEach(Array(markers(for: seat.seat).enumerated()), id: \.element) { index, marker in
                         PositionMarker(kind: marker)
-                            .position(x: spots.markers.x,
-                                      y: spots.markers.y + CGFloat(index) * spots.markerStep)
+                            .position(x: spots.markers.x + CGFloat(index) * spots.markerStep.width,
+                                      y: spots.markers.y + CGFloat(index) * spots.markerStep.height)
                     }
                 }
 
                 // The pot's chips flying to the winners' chip counts.
                 ChipFlight(trigger: table.chipFlight, from: center,
                            targets: table.winners.map { winner in
-                               let seat = spots(for: winner.seat, center: center, radiusX: radiusX, radiusY: radiusY).seat
+                               let seat = spots(for: winner.seat, table3D: table3D, width: size.width).seat
                                return CGPoint(x: seat.x,
                                               y: seat.y + SeatView.chipCountOffset(isYou: winner.seat == table.yourSeat))
                            })
@@ -60,7 +64,7 @@ struct TableView: View {
                 // Opponents' folded cards, thrown in toward the middle. (The
                 // app user keeps theirs until the next hand.)
                 ForEach(table.seats.filter { $0.seat != table.yourSeat }) { seat in
-                    let spots = self.spots(for: seat.seat, center: center, radiusX: radiusX, radiusY: radiusY)
+                    let spots = self.spots(for: seat.seat, table3D: table3D, width: size.width)
                     ThrownInCards(foldCount: seat.foldCount,
                                   from: CGPoint(x: spots.seat.x, y: spots.seat.y + SeatView.opponentCardsCenterOffset),
                                   to: center)
@@ -69,14 +73,16 @@ struct TableView: View {
         }
     }
 
-    private static let topMargin: CGFloat = 4
+    /// Room above the table for the far seats' avatars.
+    private static let topMargin: CGFloat = 30
+    /// How much wider than the space the table's outer rim is.
+    private static let widthFactor: CGFloat = 1.3
 
-    /// Where each seat sits around the table, in degrees, starting with the app
-    /// user's at the bottom and going clockwise (with y pointing down, 90° is
-    /// the bottom). The side seats are lower than an even spacing (162° and
-    /// 18°) would put them, so they sit beside the bottom of the board rather
-    /// than next to the cards.
-    private static let seatAngles: [Double] = [90, 150, 234, 306, 30]
+    /// Where each seat sits around the table's rim (`TableGeometry.rimPoint`),
+    /// starting with the app user's at the near end and going clockwise: two
+    /// along each side, the far ones just below the far corners. (Seats are
+    /// kept clear of the screen's edges, past which the table runs.)
+    private static let seatAngles: [Double] = [270, 205, 172, 8, 335]
 
     /// Where a seat's things go on the table.
     struct Spots {
@@ -88,8 +94,8 @@ struct TableView: View {
         var betAlignment: Alignment
         /// The center of the first position marker (dealer button, then blind).
         var markers: CGPoint
-        /// From one marker to the next: down, or up for the app user's seat.
-        var markerStep: CGFloat
+        /// From one marker to the next.
+        var markerStep: CGSize
     }
 
     /// The seat goes on the rail: the app user's at the bottom, then the
@@ -99,27 +105,31 @@ struct TableView: View {
     /// size. (Below each avatar hang its cards, to about 42 points down, then
     /// the name label, action label, and countdown, to about 112.)
     ///
-    /// - The app user (bottom): the bet just above the avatar; the markers up
-    ///   and to the left of it, stacking upward.
-    /// - Everyone else: the bet beside the avatar on the side toward the
-    ///   middle, at avatar height; the markers below the bet, beside the cards,
-    ///   stacking downward.
-    private func spots(for seat: Int, center: CGPoint, radiusX: CGFloat, radiusY: CGFloat) -> Spots {
+    /// - The app user (bottom): the bet just above the avatar; the markers
+    ///   to the left of it, beside the cards, stacking downward.
+    /// - Everyone else (along the sides): the bet beside the avatar, at
+    ///   avatar height, toward the middle; the markers toward the middle,
+    ///   beside the cards, stacking downward.
+    private func spots(for seat: Int, table3D: TableGeometry, width: CGFloat) -> Spots {
         let count = max(table.seats.count, 5)
         let slot = ((seat - (table.yourSeat ?? 0)) % count + count) % count
         let degrees = count == Self.seatAngles.count
             ? Self.seatAngles[slot]
-            : 90 + Double(slot) * 360 / Double(count)
-        let angle = degrees * Double.pi / 180
-        let point = CGPoint(x: center.x + radiusX * cos(angle), y: center.y + radiusY * sin(angle))
+            : 270 - Double(slot) * 360 / Double(count)
+        let rimPoint = table3D.rimPoint(degrees: degrees)
+        let margin = SeatView.width / 2 + 2
+        let point = CGPoint(x: min(max(rimPoint.x, margin), width - margin),
+                            y: rimPoint.y)
+        let center = table3D.boardCenter
         // Room for the dealer button (the biggest marker) plus a gap.
         let step = PositionMarker.dealerSize + 2
 
         func offset(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: point.x + x, y: point.y + y) }
 
         if slot == 0 {
-            return Spots(seat: point, bet: offset(0, -40), betAlignment: .center,
-                         markers: offset(-47, -44), markerStep: -step)
+            // The app user's avatar is bigger (radius 33).
+            return Spots(seat: point, bet: offset(0, -48), betAlignment: .center,
+                         markers: offset(-54, 0), markerStep: CGSize(width: 0, height: step))
         }
         // 1 if the middle of the table is to the seat's right, -1 if to its left.
         let inward: CGFloat = point.x < center.x ? 1 : -1
@@ -128,7 +138,8 @@ struct TableView: View {
         return Spots(seat: point,
                      bet: offset(inward * (betEdge + BetMarker.maxWidth / 2), 0),
                      betAlignment: inward > 0 ? .leading : .trailing,
-                     markers: offset(inward * 47, 26), markerStep: step)
+                     markers: offset(inward * 47, 26),
+                     markerStep: CGSize(width: 0, height: step))
     }
 
     /// The seat's position markers, in stacking order. Heads-up, the button
@@ -163,7 +174,7 @@ private struct CenterView: View {
                     // Newly dealt cards arrive face down and flip over one by
                     // one; the flop's three a moment apart.
                     let order = index - table.newBoardFrom
-                    DealtCardView(card: card, width: 40,
+                    DealtCardView(card: card, width: 38,
                                   flipDelay: order >= 0 ? .seconds(0.35 + 0.35 * Double(order)) : nil)
                         .transition(.scale.combined(with: .opacity))
                 }
@@ -173,21 +184,22 @@ private struct CenterView: View {
             if !table.winners.isEmpty {
                 VStack(spacing: 6) {
                     ForEach(table.winners, id: \.seat) { winner in
-                        VStack(spacing: 2) {
-                            // The winner and amount stand out on white.
+                        // The winner and amount, and the hand on its own
+                        // line, stand out on white (the box can reach the
+                        // leather near the user).
+                        VStack(spacing: 0) {
                             Text(table.winText(winner))
                                 .font(.subheadline.weight(.bold).monospacedDigit())
-                                .foregroundStyle(.black)
-                                .padding(.horizontal, 8)
-                                .padding(.vertical, 3)
-                                .background(RoundedRectangle(cornerRadius: 6).fill(Color.white))
-                                .shadow(color: .black.opacity(0.2), radius: 2, y: 1)
                             if let hand = winner.hand {
                                 Text("(\(hand))")
                                     .font(.caption.weight(.semibold))
-                                    .foregroundStyle(.black)
                             }
                         }
+                        .foregroundStyle(.black)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3)
+                        .background(RoundedRectangle(cornerRadius: 6).fill(Color.white))
+                        .shadow(color: .black.opacity(0.2), radius: 2, y: 1)
                     }
                 }
                 .multilineTextAlignment(.center)
@@ -344,18 +356,20 @@ private struct SeatView: View {
     let seat: TableSeat
     let table: TableState
 
-    static let avatarSize: CGFloat = 52
-    /// Room for everything: the avatar and cards, name label, action label,
-    /// and countdown. It's fixed, and the content is top-aligned, so the
-    /// avatar doesn't move when the labels below it change.
-    static let height: CGFloat = 150
+    /// The app user's avatar and cards are a little bigger than everyone else's.
+    static func avatarSize(isYou: Bool) -> CGFloat { isYou ? 66 : 52 }
+    static let width: CGFloat = 96
+    /// Room for everything: the avatar and cards, name label, and action
+    /// label. It's fixed, and the content is top-aligned, so the avatar
+    /// doesn't move when the labels below it change.
+    static func height(isYou: Bool) -> CGFloat { isYou ? 176 : 150 }
     /// How far below the avatar's center an opponent's cards are centered.
     static var opponentCardsCenterOffset: CGFloat {
         let height = CardView.height(forWidth: opponentCardWidth)
-        return avatarSize / 2 - cardsOverlap + height / 2
+        return avatarSize(isYou: false) / 2 - cardsOverlap + height / 2
     }
     static let opponentCardWidth: CGFloat = 24
-    static let yourCardWidth: CGFloat = 34
+    static let yourCardWidth: CGFloat = 42
 
     /// How far below the avatar's center the chip count (the second line of
     /// the name label) is centered: past the cards, the label's padding,
@@ -363,7 +377,7 @@ private struct SeatView: View {
     static func chipCountOffset(isYou: Bool) -> CGFloat {
         let cardsDrop = CardView.height(forWidth: isYou ? yourCardWidth : opponentCardWidth) - cardsOverlap
         let captionLine: CGFloat = 15
-        return avatarSize / 2 + cardsDrop + 2 + 3 + captionLine + captionLine / 2
+        return avatarSize(isYou: isYou) / 2 + cardsDrop + 2 + 3 + captionLine + captionLine / 2
     }
     /// How far the cards hang overlapping the avatar's bottom edge.
     static let cardsOverlap: CGFloat = 8
@@ -384,7 +398,7 @@ private struct SeatView: View {
                 // Faded when out of the hand, gray when disconnected (bots have
                 // no connection of their own). Only the picture: the turn timer
                 // and ring on top keep their colors.
-                AvatarView(url: seat.avatarUrl.map(Self.smallAvatar), size: Self.avatarSize)
+                AvatarView(url: seat.avatarUrl.map(Self.smallAvatar), size: Self.avatarSize(isYou: isYou))
                     .opacity(seat.isEliminated || seat.status == "folded" ? 0.4 : 1)
                     .grayscale(seat.connected ? 0 : 1)
                     .overlay {
@@ -430,7 +444,7 @@ private struct SeatView: View {
                     .id(action)
             }
         }
-        .frame(width: 96, height: Self.height, alignment: .top)
+        .frame(width: Self.width, height: Self.height(isYou: isYou), alignment: .top)
         .animation(.spring(duration: 0.3), value: seat.lastAction)
         .onChange(of: seat.winningsFlash) { _, _ in
             Task { await flash() }

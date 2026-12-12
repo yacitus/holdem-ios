@@ -44,9 +44,9 @@ struct RootView: View {
                 }
             }
         }
-        // The casino background is dark, so the screens on it use the dark
-        // appearance. The game table keeps the system's.
-        .preferredColorScheme(model.game == nil ? .dark : nil)
+        // The casino and poker room backgrounds are dark, so every screen uses
+        // the dark appearance.
+        .preferredColorScheme(.dark)
         .sheet(item: $model.resetLink) { link in
             NavigationStack {
                 PasswordResetView(initialToken: link.token)

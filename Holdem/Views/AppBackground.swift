@@ -14,6 +14,18 @@ struct AppBackground: View {
     }
 }
 
+/// The blurred poker room behind the game table (drawn by
+/// `scripts/draw-poker-room.swift`).
+struct PokerRoomBackground: View {
+    var body: some View {
+        Image("PokerRoomBackground")
+            .resizable()
+            .scaledToFill()
+            .ignoresSafeArea()
+            .accessibilityHidden(true)
+    }
+}
+
 extension View {
     /// Puts the screen on the casino background: a form's or list's own
     /// background is hidden, so the image shows behind its rows.

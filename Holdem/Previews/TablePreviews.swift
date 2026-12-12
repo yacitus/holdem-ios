@@ -240,6 +240,7 @@ struct TablePreviewScreen: View {
                     .padding()
                     .frame(minHeight: GameLayout.bottomPanelHeight)
                 }
+                .background { PokerRoomBackground() }
                 .navigationTitle("Hold 'em")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar(.hidden, for: .tabBar)
@@ -247,6 +248,7 @@ struct TablePreviewScreen: View {
                     ToolbarItem(placement: .topBarTrailing) { Button("Forfeit", role: .destructive) {} }
                 }
             }
+        .preferredColorScheme(.dark)
         .task {
             for json in followUps {
                 try? await Task.sleep(for: .seconds(1.5))

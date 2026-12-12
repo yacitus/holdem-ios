@@ -14,6 +14,15 @@ swift scripts/draw-background.swift art/CasinoScene.jpg \
   Holdem/Assets.xcassets/CasinoBackground.imageset/CasinoBackground.jpg
 ```
 
+The game table sits in a poker room with the same carpet, drawn the same way
+(`art/PokerRoomScene.jpg`, blurred into `PokerRoomBackground.imageset`). The
+same script also draws the felt and wood textures for the table
+(`FeltTexture.imageset`, `WoodTexture.imageset`):
+
+```sh
+swift scripts/draw-poker-room.swift art/PokerRoomScene.jpg Holdem/Assets.xcassets
+```
+
 - **Signed out:** log in, create an account, or reset a password.
 - **Home:** the ☰ button opens the account screen (avatar, username, logging
   out). Below it are the username and the chips, as stacks that grow with the
