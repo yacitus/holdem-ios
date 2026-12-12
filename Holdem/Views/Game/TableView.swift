@@ -1,8 +1,8 @@
 import SwiftUI
 
-/// The table: a long oval in perspective from the app user's seat at the
-/// near end (`TableGeometry`), five seats around its rim, and the board and
-/// pot in the middle.
+/// The table: long and rounded, in perspective from the app user's seat at
+/// the near end (`TableGeometry`), with five seats around its rim, and the
+/// board and pot in the middle.
 struct TableView: View {
     let table: TableState
 

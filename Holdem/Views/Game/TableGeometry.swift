@@ -41,7 +41,7 @@ nonisolated struct TableGeometry {
 
     init(rect: CGRect) {
         self.rect = rect
-        let points = Self.ovalPoints(grow: Self.rimGrow).map(Self.raw)
+        let points = Self.outlinePoints(grow: Self.rimGrow).map(Self.raw)
         let minX = points.map(\.x).min()!, maxX = points.map(\.x).max()!
         let minY = points.map(\.y).min()!, maxY = points.map(\.y).max()!
         scaleX = rect.width / (maxX - minX)
@@ -52,7 +52,7 @@ nonisolated struct TableGeometry {
 
     /// The top of the table's outer rim on screen.
     var top: CGFloat {
-        Self.ovalPoints(grow: Self.rimGrow).map { point($0.x, $0.y).y }.min()!
+        Self.outlinePoints(grow: Self.rimGrow).map { point($0.x, $0.y).y }.min()!
     }
 
     /// The camera's view of a point on the table's plane, before fitting:
@@ -75,7 +75,7 @@ nonisolated struct TableGeometry {
 
     /// The table's outline grown outward by `grow` meters, as floor-plan
     /// points.
-    static func ovalPoints(grow: CGFloat, steps: Int = 240) -> [CGPoint] {
+    static func outlinePoints(grow: CGFloat, steps: Int = 240) -> [CGPoint] {
         (0..<steps).map { i in
             planPoint(radians: 2 * CGFloat.pi * CGFloat(i) / CGFloat(steps), grow: grow)
         }
@@ -89,16 +89,16 @@ nonisolated struct TableGeometry {
         return CGPoint(x: (halfWidth + grow) * power(cos(a)), y: (halfLength + grow) * power(sin(a)))
     }
 
-    /// The oval grown by `grow`, on screen.
+    /// The table's outline grown by `grow`, on screen.
     func outline(grow: CGFloat) -> Path {
         Path { path in
-            let points = Self.ovalPoints(grow: grow).map { point($0.x, $0.y) }
+            let points = Self.outlinePoints(grow: grow).map { point($0.x, $0.y) }
             path.addLines(points)
             path.closeSubpath()
         }
     }
 
-    /// A point on the oval grown by `grow`, at `degrees` around it: 270 is
+    /// A point on the outline grown by `grow`, at `degrees` around it: 270 is
     /// the user's end, 90 the far end, 180 the left side.
     func rimPoint(degrees: Double, grow: CGFloat = TableGeometry.seatGrow) -> CGPoint {
         let p = Self.planPoint(radians: degrees * .pi / 180, grow: grow)
