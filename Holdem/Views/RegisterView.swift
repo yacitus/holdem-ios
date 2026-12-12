@@ -42,6 +42,7 @@ struct RegisterView: View {
             }
         }
         .navigationTitle("Create an account")
+        .appBackground()
     }
 
     private func register() async {

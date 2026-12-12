@@ -1,38 +1,52 @@
 import SwiftUI
 
+/// The app's screens: the casino background with the login or home screen,
+/// or the game table while a game is open.
 struct RootView: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
         #if DEBUG
-        // `-tablePreview <scenario>` shows a sample table instead (Previews/TablePreviews.swift).
         if AvatarCropPreview.isLaunched {
             // `-cropPreview` shows the avatar crop screen (Previews/AvatarCropPreview.swift).
             NavigationStack { AvatarCropView(image: AvatarCropPreview.samplePhoto) { _ in } }
         } else if let (scenario, button) = TablePreview.launchScenario {
+            // `-tablePreview <scenario>` shows a sample table (Previews/TablePreviews.swift).
             TablePreviewScreen(table: TablePreview.table(scenario, button: button),
                                followUps: TablePreview.followUps(scenario, button: button))
         } else {
-            tabs
+            screens
+                .task { await HomePreview.runIfLaunched(model) }
         }
         #else
-        tabs
+        screens
         #endif
     }
 
-    private var tabs: some View {
+    private var screens: some View {
         @Bindable var model = model
-        return TabView(selection: $model.selectedTab) {
-            AccountTab()
-                .tabItem { Label("Account", systemImage: "person.crop.circle") }
-                .tag(AppModel.Tab.account)
-            // In every build, TestFlight included. The test games guide (§1)
-            // says to leave test games out of release builds, so take this
-            // out or put it behind a flag before an App Store release.
-            GameTab()
-                .tabItem { Label("Game", systemImage: "suit.spade.fill") }
-                .tag(AppModel.Tab.game)
+        return Group {
+            if let game = model.game, model.sessionState == .signedIn {
+                // The table, without the casino background.
+                NavigationStack { GameScreen(game: game) }
+            } else {
+                switch model.sessionState {
+                case .checking:
+                    ProgressView("Checking your session…")
+                        .tint(.white)
+                        .foregroundStyle(.white)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .background { AppBackground() }
+                case .signedOut:
+                    NavigationStack { LoginView() }
+                case .signedIn:
+                    HomeView()
+                }
+            }
         }
+        // The casino background is dark, so the screens on it use the dark
+        // appearance. The game table keeps the system's.
+        .preferredColorScheme(model.game == nil ? .dark : nil)
         .sheet(item: $model.resetLink) { link in
             NavigationStack {
                 PasswordResetView(initialToken: link.token)
@@ -41,23 +55,6 @@ struct RootView: View {
                             Button("Close") { model.resetLink = nil }
                         }
                     }
-            }
-        }
-    }
-}
-
-private struct AccountTab: View {
-    @Environment(AppModel.self) private var model
-
-    var body: some View {
-        NavigationStack {
-            switch model.sessionState {
-            case .checking:
-                ProgressView("Checking your session…")
-            case .signedOut:
-                LoginView()
-            case .signedIn:
-                ProfileView()
             }
         }
     }

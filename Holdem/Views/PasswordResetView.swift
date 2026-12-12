@@ -68,6 +68,7 @@ struct PasswordResetView: View {
             }
         }
         .navigationTitle("Reset password")
+        .appBackground()
     }
 
     private func sendResetEmail() async {

@@ -4,10 +4,22 @@ The iOS app for the poker service, currently for testing against staging.
 Section references like "API §4.1" point to `poker-api.md` in the
 poker-server repository.
 
-- **Account:** log in, create an account, reset a password, show and change the avatar and username, and log out.
-- **Game** (in every build, TestFlight included): start a test game against four bots
-  (`test-games-guide.md` in poker-server) and play it at the table over the
-  WebSocket (API §10).
+Every screen except the game table is drawn over a blurred casino background
+(`Holdem/Assets.xcassets/CasinoBackground.imageset`). It's a slightly blurred
+copy of an imagined casino scene (`art/CasinoScene.jpg`, not built into the
+app). One script draws both:
+
+```sh
+swift scripts/draw-background.swift art/CasinoScene.jpg \
+  Holdem/Assets.xcassets/CasinoBackground.imageset/CasinoBackground.jpg
+```
+
+- **Signed out:** log in, create an account, or reset a password.
+- **Home:** the ☰ button opens the account screen (avatar, username, logging
+  out). Below it are the username and the chips, as stacks that grow with the
+  balance; changes are animated. **Test game** (in every build, TestFlight
+  included) starts a game against four bots (`test-games-guide.md` in
+  poker-server), played at the table over the WebSocket (API §10).
 
 ## Setup
 
@@ -39,7 +51,7 @@ poker-server repository.
 | `Holdem/API/` | `APIClient` (an actor: request flow, token refresh, retries), `HTTPTransport`, models, and errors |
 | `Holdem/Attestation/` | `AttestationManager` (an actor: App Attest and debug-key flows, fixture capture) |
 | `Holdem/Game/` | `GameSession` (the WebSocket: resync, reconnects, actions), `TableState` (the table, updated by events), and message types |
-| `Holdem/Previews/` | Sample tables for checking the table layout without a live game (Debug builds only; see below) |
+| `Holdem/Previews/` | Sample screens for checking layouts without the server (Debug builds only; see below) |
 | `Holdem/Storage/` | Keychain storage |
 | `Holdem/Diagnostics/` | Request log and App Attest fixture files |
 | `Holdem/Views/` | SwiftUI screens |
@@ -74,4 +86,5 @@ compiled only in Debug builds.
 
 `Holdem/Previews/AvatarCropPreview.swift` does the same for the avatar crop
 screen, with a generated test photo: launch with `-cropPreview`, or open the
-file in Xcode.
+file in Xcode. `-homePreview` shows the home screen with a sample user, then
+a gain and a loss of chips (`Holdem/Previews/HomePreview.swift`).

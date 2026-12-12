@@ -196,26 +196,20 @@ enum TablePreview {
     }
 }
 
-/// A sample table laid out like the Game tab: in a tab view, under a
-/// navigation bar and a status row, above the action bar. Matching the
+/// A sample table laid out like the game screen: under a navigation bar
+/// and a status row, above the action bar. Matching the
 /// layout matters, because the table's size decides where things go.
 struct TablePreviewScreen: View {
     @State private var table: TableState
     /// Applied a little apart once the screen appears (`TablePreview.followUps`).
     private let followUps: [String]
-    @State private var tab = 1
-
     init(table: TableState, followUps: [String] = []) {
         _table = State(initialValue: table)
         self.followUps = followUps
     }
 
     var body: some View {
-        TabView(selection: $tab) {
-            Text("Account")
-                .tabItem { Label("Account", systemImage: "person.crop.circle") }
-                .tag(0)
-            NavigationStack {
+        NavigationStack {
                 VStack(spacing: 0) {
                     HStack {
                         Text("TEST · seed 12345")
@@ -253,9 +247,6 @@ struct TablePreviewScreen: View {
                     ToolbarItem(placement: .topBarTrailing) { Button("Forfeit", role: .destructive) {} }
                 }
             }
-            .tabItem { Label("Game", systemImage: "suit.spade.fill") }
-            .tag(1)
-        }
         .task {
             for json in followUps {
                 try? await Task.sleep(for: .seconds(1.5))

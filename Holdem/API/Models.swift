@@ -76,6 +76,20 @@ nonisolated struct Wallet: Decodable, Sendable, Equatable {
     let escrowed: Int
 }
 
+/// `POST /wallet/daily-allotment/claim` (API §6.2).
+nonisolated struct DailyAllotmentClaim: Encodable, Sendable {
+    let timeZone: String
+}
+
+/// Whether the daily allotment was paid now, and the balance either way.
+nonisolated struct DailyAllotmentResult: Decodable, Sendable {
+    let granted: Bool
+    let amount: Int?
+    /// e.g. `finish_a_game` when it's paid after the first game finished today.
+    let reason: String?
+    let balance: Int?
+}
+
 nonisolated struct AvatarResponse: Decodable, Sendable {
     let avatarUrl: String
 }

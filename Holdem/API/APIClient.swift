@@ -99,6 +99,15 @@ actor APIClient {
         try await send(Endpoint(.get, "/wallet", auth: .required)).decode(Wallet.self)
     }
 
+    /// `POST /wallet/daily-allotment/claim` with the device's time zone
+    /// (API §6.2): call it on every launch and return to the foreground.
+    func claimDailyAllotment() async throws -> DailyAllotmentResult {
+        let endpoint = try Endpoint(.post, "/wallet/daily-allotment/claim",
+                                    body: DailyAllotmentClaim(timeZone: TimeZone.current.identifier),
+                                    auth: .required, idempotencyKey: UUID().uuidString)
+        return try await send(endpoint).decode(DailyAllotmentResult.self)
+    }
+
     /// `PUT /me/avatar` with the image bytes. Returns the new avatar URL.
     func uploadAvatar(_ image: Data, contentType: String) async throws -> String {
         let endpoint = Endpoint(.put, "/me/avatar", rawBody: image, contentType: contentType,

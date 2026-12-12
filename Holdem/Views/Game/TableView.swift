@@ -328,7 +328,7 @@ private struct ChipFlight: View {
 }
 
 /// A poker chip: a gold disc with a white dashed edge.
-private struct ChipView: View {
+struct ChipView: View {
     var body: some View {
         Circle()
             .fill(Color(red: 0.95, green: 0.7, blue: 0.1))

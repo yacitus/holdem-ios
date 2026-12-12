@@ -35,6 +35,7 @@ struct LoginView: View {
             }
         }
         .navigationTitle("Log in")
+        .appBackground()
     }
 
     private func logIn() async {

@@ -1,29 +1,10 @@
 import SwiftUI
 
-/// The Game tab: start a test game against four bots (test games guide),
-/// then play it at the table.
-struct GameTab: View {
-    @Environment(AppModel.self) private var model
-
-    var body: some View {
-        NavigationStack {
-            if model.sessionState != .signedIn {
-                ContentUnavailableView("Log in to play", systemImage: "person.crop.circle.badge.questionmark",
-                                       description: Text("Log in on the Account tab first."))
-            } else if let game = model.game {
-                GameScreen(game: game)
-            } else {
-                StartGameView()
-            }
-        }
-    }
-}
-
 // MARK: - Starting a game
 
 /// Starts a test game (`POST /v1/test-games`), or returns to the game the
 /// user is already in.
-private struct StartGameView: View {
+struct StartGameView: View {
     @Environment(AppModel.self) private var model
     @State private var seedText = ""
     @State private var runner = RequestRunner()
@@ -105,6 +86,7 @@ private struct StartGameView: View {
             }
         }
         .navigationTitle("Test game")
+        .appBackground()
         .task { await checkActiveGame() }
         .refreshable { await checkActiveGame() }
     }
@@ -187,7 +169,7 @@ private struct StartErrorView: View {
 // MARK: - Playing
 
 /// The table, the app user's actions, and the game's status.
-private struct GameScreen: View {
+struct GameScreen: View {
     @Environment(AppModel.self) private var model
     let game: GameSession
     @State private var confirmForfeit = false

@@ -43,8 +43,12 @@ final class GameSession {
     // All-in run-outs. When no more betting is possible, the server deals the
     // rest of the board and awards the pot all at once. The app shows it in
     // steps instead: each street a moment after the one before, then the
-    // result. Nobody can act until the next hand, and the server waits 10
-    // seconds before starting it, so the steps fit.
+    // result. Nobody can act until the next hand starts, and after a run-out
+    // the server's pause between hands is 1.5 seconds longer for each street
+    // dealt in it (API §11.4: up to 9.5 seconds), matching
+    // `runOutStreetPause`, so the steps, the result, and the chips' flight
+    // to the winners fit. If the next hand starts first anyway, whatever is
+    // still held back is shown at once.
     /// Between the revealed hands and each street dealt after them.
     static let runOutStreetPause: Duration = .seconds(1.5)
     /// Between the river and the result.

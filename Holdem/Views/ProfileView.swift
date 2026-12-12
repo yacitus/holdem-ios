@@ -55,6 +55,7 @@ struct ProfileView: View {
             }
         }
         .navigationTitle("Account")
+        .appBackground()
         .refreshable { await load() }
         .task { await load() }
         .sheet(isPresented: $changingUsername) {
@@ -153,6 +154,7 @@ private struct ChangeUsernameView: View {
             }
         }
         .navigationTitle("Change username")
+        .appBackground()
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .cancellationAction) {

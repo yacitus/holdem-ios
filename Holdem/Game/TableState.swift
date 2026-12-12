@@ -93,7 +93,7 @@ nonisolated struct TableState: Sendable, Equatable {
     /// the stagger between chips. The winnings are paid when they land.
     static let chipFlightDuration: TimeInterval = 1.1
     /// The server's pause between hands, if `hand.ended` doesn't say.
-    static let defaultHandPause: TimeInterval = 10
+    static let defaultHandPause: TimeInterval = 5
 
     /// When the chips start flying to the winners: shortly before the next
     /// hand starts.
@@ -135,8 +135,8 @@ nonisolated struct TableState: Sendable, Equatable {
     }
 
     /// The turn length when the app doesn't know it, e.g. after reconnecting
-    /// in the middle of a turn: the server's 30 seconds.
-    static let defaultTurnLength: TimeInterval = 30
+    /// in the middle of a turn: the server's 21 seconds.
+    static let defaultTurnLength: TimeInterval = 21
 
     func seat(_ number: Int) -> TableSeat? { seats.first { $0.seat == number } }
 

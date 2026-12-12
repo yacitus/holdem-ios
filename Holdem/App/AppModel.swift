@@ -12,17 +12,12 @@ final class AppModel {
         case signedIn
     }
 
-    enum Tab: Hashable {
-        case account, game
-    }
-
     /// A password reset token from a `pokerserver://password-reset?token=…` link.
     struct ResetLink: Identifiable {
         let id = UUID()
         let token: String
     }
 
-    var selectedTab: Tab = .account
     var resetLink: ResetLink?
     private(set) var sessionState: SessionState = .checking
     var profile: Profile?
@@ -30,8 +25,11 @@ final class AppModel {
     var signedOutNotice: String?
     /// An error from confirming the stored session at launch.
     var launchError: APIError?
-    /// The game on screen in the Game tab.
+    /// The game on screen, if one is being played.
     private(set) var game: GameSession?
+    /// The user's chips (the wallet's balance), shown on the home screen.
+    /// `nil` until it's been loaded.
+    private(set) var chips: Int?
 
     let requestLog = RequestLog()
     let fixtures = FixtureStore()
@@ -53,6 +51,10 @@ final class AppModel {
     /// At launch: if tokens are stored, confirm the session with `GET /me`
     /// (refreshing first if needed), then show the profile.
     func start() async {
+        #if DEBUG
+        // The home screen's sample sets up its own state.
+        if HomePreview.isLaunched { return }
+        #endif
         await client.setSessionEndedHandler { [weak self] reason in
             await self?.sessionEnded(reason)
         }
@@ -63,6 +65,7 @@ final class AppModel {
         do {
             profile = try await client.me()
             sessionState = .signedIn
+            await refreshChips()
         } catch {
             if await client.hasSession {
                 // For example no network: stay signed in and let the profile retry.
@@ -77,14 +80,15 @@ final class AppModel {
         signedOutNotice = nil
         launchError = nil
         sessionState = .signedIn
+        Task { await refreshChips() }
     }
 
     func signedOut(notice: String? = nil) {
         leaveGame()
         profile = nil
+        chips = nil
         signedOutNotice = notice
         sessionState = .signedOut
-        selectedTab = .account
     }
 
     private func sessionEnded(_ reason: SessionEndReason) {
@@ -96,7 +100,6 @@ final class AppModel {
         guard url.scheme == "pokerserver", url.host() == "password-reset" else { return }
         let token = URLComponents(url: url, resolvingAgainstBaseURL: false)?
             .queryItems?.first { $0.name == "token" }?.value ?? ""
-        selectedTab = .account
         resetLink = ResetLink(token: token)
     }
 
@@ -113,7 +116,45 @@ final class AppModel {
 
     /// Closes the table. The game itself goes on until it ends or the user forfeits.
     func leaveGame() {
-        game?.stop()
-        game = nil
+        guard let game else { return }
+        game.stop()
+        self.game = nil
+        // Winnings, and the daily allotment for a finished game (paid
+        // shortly after), change the balance: check now and again shortly.
+        Task {
+            await refreshChips()
+            try? await Task.sleep(for: .seconds(4))
+            await refreshChips()
+        }
     }
+
+    // MARK: - Chips
+
+    /// Updates `chips`. Claims the daily allotment first (API §6.2: on every
+    /// launch and return to the foreground), which also returns the balance.
+    func refreshChips() async {
+        guard sessionState == .signedIn else { return }
+        if let result = try? await client.claimDailyAllotment(), let balance = result.balance {
+            chips = balance
+        } else if let wallet = try? await client.wallet() {
+            chips = wallet.balance
+        }
+    }
+
+    /// The app came back to the foreground.
+    func becameActive() {
+        Task { await refreshChips() }
+    }
+
+    #if DEBUG
+    /// For the home screen's sample (`-homePreview`): signed in, without the server.
+    func showSampleHome(username: String, chips: Int) {
+        profile = Profile(id: "usr_sample", username: username, avatarUrl: nil, createdAt: nil, stats: nil)
+        self.chips = chips
+        sessionState = .signedIn
+    }
+
+    /// Changes the balance shown, to try its animations.
+    func setSampleChips(_ chips: Int) { self.chips = chips }
+    #endif
 }
