@@ -37,8 +37,10 @@ struct ChipBalanceView: View {
                     }
                     .allowsHitTesting(false)
                 }
-            Text(shown.map { $0.formatted() } ?? "—")
+            Text(shown.map(Self.text) ?? "—")
                 .font(.title.weight(.bold).monospacedDigit())
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
                 .foregroundStyle(.white)
                 .contentTransition(.numericText(value: Double(shown ?? 0)))
                 .shadow(color: .black.opacity(0.5), radius: 3, y: 1)
@@ -53,6 +55,14 @@ struct ChipBalanceView: View {
             }
             animate(from: old, to: new)
         }
+    }
+
+    /// The balance as shown: "6,500", or past a million, millions to
+    /// three decimal places, e.g. "2.123 M".
+    static func text(_ chips: Int) -> String {
+        guard chips > 1_000_000 else { return chips.formatted() }
+        let millions = (Double(chips) / 1_000_000).formatted(.number.precision(.fractionLength(3)))
+        return "\(millions) M"
     }
 
     // MARK: - Animation

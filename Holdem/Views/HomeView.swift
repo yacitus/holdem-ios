@@ -1,7 +1,8 @@
 import SwiftUI
 
-/// The signed-in home screen, on the casino background: the avatar,
-/// username, account menu button, and chips at the top right, and the way into a test
+/// The signed-in home screen, on the casino background: the avatar and
+/// username (which open the account screen) at the top left, the chips at
+/// the top right, and the way into a test
 /// game near the bottom.
 struct HomeView: View {
     @Environment(AppModel.self) private var model
@@ -18,31 +19,42 @@ struct HomeView: View {
     var body: some View {
         NavigationStack(path: $path) {
             VStack {
-                HStack {
-                    Spacer()
-                    VStack(alignment: .trailing, spacing: 10) {
-                        AvatarView(url: model.profile?.avatarUrl, size: 72)
-                            .overlay(Circle().strokeBorder(Color.white.opacity(0.8), lineWidth: 2))
-                            .shadow(color: .black.opacity(0.5), radius: 4, y: 2)
+                HStack(alignment: .top) {
+                    // The avatar, username, and a wide V under them all
+                    // open the account screen.
+                    Button {
+                        showingAccount = true
+                    } label: {
+                        VStack(spacing: 4) {
+                            AvatarView(url: model.profile?.avatarUrl, size: 72)
+                                .overlay(Circle().strokeBorder(Color.white.opacity(0.8), lineWidth: 2))
+                                .shadow(color: .black.opacity(0.5), radius: 4, y: 2)
 
-                        Text(model.profile?.username ?? "")
-                            .font(.title2.weight(.bold))
-                            .foregroundStyle(.white)
-                            .shadow(color: .black.opacity(0.6), radius: 3, y: 1)
-
-                        Button {
-                            showingAccount = true
-                        } label: {
-                            Image(systemName: "line.3.horizontal")
-                                .font(.title2.weight(.semibold))
+                            Text(model.profile?.username ?? "")
+                                .font(.title2.weight(.bold))
                                 .foregroundStyle(.white)
-                                .frame(width: 48, height: 48)
-                                .background(Circle().fill(Color.black.opacity(0.45)))
-                        }
-                        .accessibilityLabel("Account")
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.6)
+                                .shadow(color: .black.opacity(0.6), radius: 3, y: 1)
 
-                        ChipBalanceView(chips: model.chips)
+                            WideV()
+                                .stroke(.white.opacity(0.85),
+                                        style: StrokeStyle(lineWidth: 4, lineCap: .round, lineJoin: .round))
+                                .frame(width: 64, height: 12)
+                                .padding(.vertical, 4)
+                                .shadow(color: .black.opacity(0.6), radius: 3, y: 1)
+                        }
+                        .contentShape(Rectangle())
                     }
+                    .buttonStyle(.plain)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(model.profile?.username ?? "Account")
+                    .accessibilityHint("Opens your account")
+                    .accessibilityAddTraits(.isButton)
+
+                    Spacer(minLength: 12)
+
+                    ChipBalanceView(chips: model.chips)
                 }
                 Spacer()
                 // In every build, TestFlight included. The test games guide (§1)
@@ -90,5 +102,16 @@ struct HomeView: View {
         .onChange(of: model.sessionState) { _, state in
             if state != .signedIn { showingAccount = false }
         }
+    }
+}
+
+/// A wide, shallow V: the hint that the avatar and username open a menu.
+nonisolated private struct WideV: Shape {
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        path.move(to: CGPoint(x: rect.minX, y: rect.minY))
+        path.addLine(to: CGPoint(x: rect.midX, y: rect.maxY))
+        path.addLine(to: CGPoint(x: rect.maxX, y: rect.minY))
+        return path
     }
 }
