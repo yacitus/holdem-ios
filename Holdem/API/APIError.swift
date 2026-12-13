@@ -117,6 +117,10 @@ nonisolated enum APIError: Error, Sendable {
             return "This account already has a sign-in method of that kind. Unlink it first."
         case "last_identity":
             return "You can't remove your only sign-in method."
+        case "in_test_game_lobby":
+            return "You're waiting in a test game lobby. Return to it, or leave it first."
+        case "test_game_lobby_closed":
+            return "That lobby has already started or been cancelled."
         case "nonce_invalid":
             return "This sign-in attempt has expired or was already used. Start again."
         case "internal_error", "service_unavailable":

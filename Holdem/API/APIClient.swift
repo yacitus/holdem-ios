@@ -180,6 +180,48 @@ actor APIClient {
         return try await send(endpoint).decode(TestGame.self)
     }
 
+    // MARK: - Test game lobbies (API §8.8, staging only)
+
+    /// `GET /test-games/lobbies`: the waiting lobbies, newest first.
+    func testGameLobbies() async throws -> [TestGameLobby] {
+        try await send(Endpoint(.get, "/test-games/lobbies", auth: .required)).decode(TestGameLobbyList.self).items
+    }
+
+    /// `POST /test-games/lobbies`: opens a lobby with the user as its host.
+    func openTestGameLobby(seed: Int?) async throws -> TestGameLobby {
+        let endpoint = try Endpoint(.post, "/test-games/lobbies", body: TestGameRequest(seed: seed),
+                                    auth: .required, idempotencyKey: UUID().uuidString)
+        return try await send(endpoint).decode(TestGameLobby.self)
+    }
+
+    /// `GET /test-games/lobbies/{id}`, in any status.
+    func testGameLobby(id: String) async throws -> TestGameLobby {
+        try await send(Endpoint(.get, "/test-games/lobbies/\(Self.pathSegment(id))", auth: .required))
+            .decode(TestGameLobby.self)
+    }
+
+    /// `POST /test-games/lobbies/{id}/join`. If the user is the fifth
+    /// player, the game starts and the lobby comes back `started`.
+    func joinTestGameLobby(id: String) async throws -> TestGameLobby {
+        try await send(Endpoint(.post, "/test-games/lobbies/\(Self.pathSegment(id))/join",
+                                auth: .required, idempotencyKey: UUID().uuidString))
+            .decode(TestGameLobby.self)
+    }
+
+    /// `POST /test-games/lobbies/{id}/leave`. If the host leaves, the lobby is cancelled.
+    func leaveTestGameLobby(id: String) async throws {
+        _ = try await send(Endpoint(.post, "/test-games/lobbies/\(Self.pathSegment(id))/leave",
+                                    auth: .required, idempotencyKey: UUID().uuidString))
+    }
+
+    /// `POST /test-games/lobbies/{id}/start` (the host only): starts the
+    /// game now, with bots in the empty seats.
+    func startTestGameLobby(id: String) async throws -> TestGameLobby {
+        try await send(Endpoint(.post, "/test-games/lobbies/\(Self.pathSegment(id))/start",
+                                auth: .required, idempotencyKey: UUID().uuidString))
+            .decode(TestGameLobby.self)
+    }
+
     /// `GET /games/active`: the game the user is seated in, or `nil` (`404 no_active_game`).
     func activeGame() async throws -> ActiveGame? {
         do {

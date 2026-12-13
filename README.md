@@ -33,7 +33,10 @@ swift scripts/draw-poker-room.swift art/PokerRoomScene.jpg Holdem/Assets.xcasset
   button are the username and the chips, as stacks that grow with the
   balance; changes are animated. **Test game** (in every build, TestFlight
   included) starts a game against four bots (`test-games-guide.md` in
-  poker-server), played at the table over the WebSocket (API §10).
+  poker-server), played at the table over the WebSocket (API §10). Testers
+  can also play each other: one opens a lobby, others join it from the
+  list, and the game starts when five have joined or the host starts it,
+  with bots in any empty seats (API §8.8, test games guide §9).
 
 ## Setup
 
@@ -89,7 +92,7 @@ swift scripts/draw-poker-room.swift art/PokerRoomScene.jpg Holdem/Assets.xcasset
 | `Holdem/API/` | `APIClient` (an actor: request flow, token refresh, retries), `HTTPTransport`, models, and errors |
 | `Holdem/Auth/` | `AppleSignIn` (runs Apple's sign-in sheet with the server's nonce) |
 | `Holdem/Attestation/` | `AttestationManager` (an actor: App Attest and debug-key flows, fixture capture) |
-| `Holdem/Game/` | `GameSession` (the WebSocket: resync, reconnects, actions), `TableState` (the table, updated by events), and message types |
+| `Holdem/Game/` | `GameSession` (the WebSocket: resync, reconnects, actions), `TableState` (the table, updated by events), `LobbySession` (a test game lobby, kept up to date over the WebSocket), and message types |
 | `Holdem/Previews/` | Sample screens for checking layouts without the server (Debug builds only; see below) |
 | `Holdem/Storage/` | Keychain storage |
 | `Holdem/Diagnostics/` | Request log and App Attest fixture files |

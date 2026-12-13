@@ -107,6 +107,38 @@ nonisolated struct TestGame: Decodable, Sendable {
     let seed: Int
 }
 
+/// A test game lobby (API §8.8, staging only): testers waiting to play each
+/// other, with bots in any empty seats.
+nonisolated struct TestGameLobby: Decodable, Sendable, Identifiable, Hashable {
+    struct Player: Decodable, Sendable, Hashable, Identifiable {
+        let userId: String
+        let username: String
+        let joinedAt: Date?
+        var id: String { userId }
+    }
+
+    let id: String
+    /// `waiting`, `starting`, `started` (`gameId` is set), or `cancelled`.
+    let status: String
+    let hostUserId: String
+    let seed: Int
+    /// Everyone in the lobby, the host included, in the order they joined.
+    let players: [Player]
+    let playersJoined: Int
+    let seatsTotal: Int
+    let gameId: String?
+    /// When cancelled: `host_left`, `host_disconnected`, or `expired`.
+    let cancelReason: String?
+    let createdAt: Date?
+    let expiresAt: Date?
+
+    var host: Player? { players.first { $0.userId == hostUserId } }
+}
+
+nonisolated struct TestGameLobbyList: Decodable, Sendable {
+    let items: [TestGameLobby]
+}
+
 /// `GET /games/active`.
 nonisolated struct ActiveGame: Decodable, Sendable {
     let gameId: String

@@ -181,18 +181,24 @@ nonisolated struct TableState: Sendable, Equatable {
     /// The game type of test games against bots (test games guide §3).
     static let testGameType = "gt_test_bots"
 
-    /// In a test game every other seat is a bot, with a random username like
-    /// `bot_3fa9c2e1b07d`. Shows them as "bot 1" to "bot 4" instead,
-    /// clockwise from the app user's left.
+    /// In a test game the bots have random usernames like `bot_3fa9c2e1b07d`.
+    /// Shows them as "bot 1", "bot 2", … instead, clockwise from the app
+    /// user's left. Other testers who joined from a lobby (API §8.8) keep
+    /// their usernames.
     private mutating func numberBots() {
         guard let yourSeat else { return }
         let count = seats.count
-        let others = seats.indices
-            .filter { seats[$0].seat != yourSeat }
+        let bots = seats.indices
+            .filter { seats[$0].seat != yourSeat && Self.isBotUsername(seats[$0].username) }
             .sorted { ((seats[$0].seat - yourSeat) % count + count) % count < ((seats[$1].seat - yourSeat) % count + count) % count }
-        for (number, index) in others.enumerated() {
+        for (number, index) in bots.enumerated() {
             seats[index].username = "bot \(number + 1)"
         }
+    }
+
+    /// Whether a username is a bot's: `bot_` and 12 lowercase hex digits.
+    static func isBotUsername(_ username: String) -> Bool {
+        username.wholeMatch(of: /bot_[0-9a-f]{12}/) != nil
     }
 
     // MARK: - Events

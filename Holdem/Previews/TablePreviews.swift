@@ -52,7 +52,7 @@ enum TablePreview {
         // The bots show as not connected, as in real snapshots: they have no
         // WebSocket of their own.
         var events = [
-            #"{"type":"game.snapshot","gameId":"gme_preview","data":{"gameId":"gme_preview","gameTypeId":"gt_test_bots","status":"in_progress","seq":1,"blinds":{"level":1,"smallBlind":10,"bigBlind":20},"seats":[{"seat":0,"username":"bot_a","stack":1000,"status":"active","connected":false},{"seat":1,"username":"bot_b","stack":1000,"status":"active","connected":false},{"seat":2,"username":"You","stack":1000,"status":"active"},{"seat":3,"username":"bot_c","stack":1000,"status":"active","connected":false},{"seat":4,"username":"bot_d","stack":1000,"status":"active","connected":false}],"yourSeat":2,"hand":null,"standings":null}}"#,
+            #"{"type":"game.snapshot","gameId":"gme_preview","data":{"gameId":"gme_preview","gameTypeId":"gt_test_bots","status":"in_progress","seq":1,"blinds":{"level":1,"smallBlind":10,"bigBlind":20},"seats":[{"seat":0,"username":"bot_00000000000a","stack":1000,"status":"active","connected":false},{"seat":1,"username":"bot_00000000000b","stack":1000,"status":"active","connected":false},{"seat":2,"username":"You","stack":1000,"status":"active"},{"seat":3,"username":"bot_00000000000c","stack":1000,"status":"active","connected":false},{"seat":4,"username":"bot_00000000000d","stack":1000,"status":"active","connected":false}],"yourSeat":2,"hand":null,"standings":null}}"#,
             #"{"type":"hand.started","seq":2,"data":{"handNumber":1,"buttonSeat":\#(button),"smallBlindSeat":\#(sb),"bigBlindSeat":\#(bb),"smallBlind":10,"bigBlind":20,"stacks":{"0":1000,"1":1000,"2":1000,"3":1000,"4":1000}}}"#,
             #"{"type":"blinds.posted","seq":3,"data":{"posts":[{"seat":\#(sb),"type":"small_blind","amount":10},{"seat":\#(bb),"type":"big_blind","amount":20}],"pot":30}}"#,
             #"{"type":"cards.dealt","seq":4,"data":{"holeCards":["As","Kd"],"seatsDealt":[0,1,2,3,4]}}"#,
@@ -182,10 +182,10 @@ enum TablePreview {
         var place = 5
         let seats = (0..<5).map { seat -> String in
             if players.contains(seat) {
-                return #"{"seat":\#(seat),"username":"bot_\#(seat)","stack":2500,"status":"active"}"#
+                return #"{"seat":\#(seat),"username":"bot_00000000000\#(seat)","stack":2500,"status":"active"}"#
             }
             defer { place -= 1 }
-            return #"{"seat":\#(seat),"username":"bot_\#(seat)","stack":0,"status":"eliminated","finishPlace":\#(place)}"#
+            return #"{"seat":\#(seat),"username":"bot_00000000000\#(seat)","stack":0,"status":"eliminated","finishPlace":\#(place)}"#
         }
         return #"{"type":"game.snapshot","data":{"gameId":"gme_preview","gameTypeId":"gt_test_bots","status":"in_progress","seq":1,"blinds":{"level":4,"smallBlind":40,"bigBlind":80},"seats":[\#(seats.joined(separator: ","))],"yourSeat":2,"hand":null,"standings":null}}"#
     }

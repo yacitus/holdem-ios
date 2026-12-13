@@ -2,14 +2,23 @@ import SwiftUI
 
 // MARK: - Starting a game
 
-/// Starts a test game (`POST /v1/test-games`), or returns to the game the
-/// user is already in.
+/// Starts a test game against bots (`POST /v1/test-games`), opens or joins
+/// a lobby to play other testers (API §8.8), or returns to the game the user
+/// is already in.
 struct StartGameView: View {
     @Environment(AppModel.self) private var model
     @State private var seedText = ""
     @State private var runner = RequestRunner()
     @State private var activeRunner = RequestRunner()
     @State private var activeGame: ActiveGame?
+    /// The waiting lobbies, or `nil` until loaded.
+    @State private var lobbies: [TestGameLobby]?
+    /// Lobbies aren't on this server (`404`): the section is hidden.
+    @State private var lobbiesUnavailable = false
+    /// The account isn't on staging's tester list (`403`).
+    @State private var notATester = false
+    /// The lobby on screen.
+    @State private var openLobby: TestGameLobby?
     @AppStorage("recentTestGames") private var recentData = Data()
 
     private var seed: Int? { Int(seedText.trimmingCharacters(in: .whitespaces)) }
@@ -59,9 +68,24 @@ struct StartGameView: View {
                 ActionButton(title: "Start game against 4 bots", isRunning: runner.isRunning) {
                     Task { await start() }
                 }
-                .disabled(!seedIsValid || activeGame != nil)
+                .disabled(!canStart)
             } footer: {
                 Text("Entry fee: 1,000 chips. Blinds start at 10/20 and double every 10 hands.")
+            }
+
+            if notATester {
+                Section("Play with other testers") {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Label("This account isn't on staging's tester list, so it can't open or join lobbies. Send your user ID to whoever runs staging.",
+                              systemImage: "person.badge.key")
+                        if let userId = model.profile?.id {
+                            ValueRow(label: "User ID", value: userId, copyable: true)
+                        }
+                    }
+                }
+            } else if !lobbiesUnavailable {
+                TestLobbiesSection(lobbies: lobbies, seed: seed, canStart: canStart,
+                                   onOpened: { openLobby = $0 }, reload: { await loadLobbies() })
             }
 
             if !recent.isEmpty {
@@ -87,12 +111,51 @@ struct StartGameView: View {
         }
         .navigationTitle("Test game")
         .appBackground()
-        .task { await checkActiveGame() }
-        .refreshable { await checkActiveGame() }
+        .task { await refresh() }
+        .refreshable { await refresh() }
+        .navigationDestination(item: $openLobby) { lobby in
+            TestLobbyView(lobby: lobby, client: model.client) { started in
+                openLobby = nil
+                if let gameId = started.gameId {
+                    remember(seed: started.seed, gameId: gameId)
+                    model.openGame(id: gameId, yourSeat: nil, seed: started.seed)
+                }
+            }
+        }
+        // Back from a lobby: the list may have changed.
+        .onChange(of: openLobby) { _, lobby in
+            if lobby == nil { Task { await refresh() } }
+        }
+    }
+
+    private var canStart: Bool {
+        seedIsValid && activeGame == nil
+            && !(lobbies?.contains { $0.players.contains { $0.userId == model.profile?.id } } ?? false)
+    }
+
+    private func refresh() async {
+        async let active: Void = checkActiveGame()
+        async let lobbies: Void = loadLobbies()
+        _ = await (active, lobbies)
     }
 
     private func checkActiveGame() async {
         activeGame = try? await model.client.activeGame()
+    }
+
+    private func loadLobbies() async {
+        do {
+            lobbies = try await model.client.testGameLobbies()
+            lobbiesUnavailable = false
+            notATester = false
+        } catch APIError.server(let error) where error.code == "forbidden" {
+            notATester = true
+        } catch APIError.server(let error) where error.code == "not_found" {
+            lobbiesUnavailable = true
+        } catch {
+            // For example no network: keep what's shown.
+            if lobbies == nil { lobbies = [] }
+        }
     }
 
     private func start() async {
@@ -101,8 +164,9 @@ struct StartGameView: View {
                 let game = try await model.client.createTestGame(seed: seed)
                 remember(game)
                 model.openGame(id: game.gameId, yourSeat: game.seat, seed: game.seed)
-            } catch APIError.server(let error) where ["in_active_game", "already_queued"].contains(error.code) {
-                await checkActiveGame()
+            } catch APIError.server(let error)
+                        where ["in_active_game", "already_queued", "in_test_game_lobby"].contains(error.code) {
+                await refresh()
                 throw APIError.server(error)
             }
         }
@@ -117,8 +181,12 @@ struct StartGameView: View {
 
     /// The server never shows a game's seed again, so keep the last few.
     private func remember(_ game: TestGame) {
-        var list = recent.filter { $0.gameId != game.gameId }
-        list.insert(RecentTestGame(seed: game.seed, gameId: game.gameId, date: .now), at: 0)
+        remember(seed: game.seed, gameId: game.gameId)
+    }
+
+    private func remember(seed: Int, gameId: String) {
+        var list = recent.filter { $0.gameId != gameId }
+        list.insert(RecentTestGame(seed: seed, gameId: gameId, date: .now), at: 0)
         recentData = (try? JSONEncoder().encode(Array(list.prefix(10)))) ?? Data()
     }
 }
@@ -158,6 +226,8 @@ private struct StartErrorView: View {
             NoticeBanner(text: "You need 1,000 chips to start a test game.", systemImage: "dollarsign.circle")
         case "in_active_game":
             NoticeBanner(text: "You're still in a game. Return to it or forfeit it first.")
+        case "in_test_game_lobby":
+            NoticeBanner(text: "You're waiting in a lobby. Return to it, or leave it first.")
         case "service_unavailable":
             NoticeBanner(text: "No bots are free right now. Try again in a few seconds.", systemImage: "clock")
         default:
