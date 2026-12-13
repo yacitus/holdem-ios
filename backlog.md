@@ -3,3 +3,6 @@
   - move the number or letter to the top left
   - make the suit symbol larger
 - allow players to show cards after they're out of the hand (or after a showdown)
+- improve iPad experience:
+  - make avatars, text, and cards bigger
+  - support landscape mode
