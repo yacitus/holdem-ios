@@ -248,7 +248,9 @@ final class GameSession {
     /// Applies one game event to the table.
     private func apply(type: String, data: Data) {
         do {
+            let previousTurn = table.toAct?.actionId
             try table.apply(type: type, data: data)
+            tapForEvent(type, previousTurn: previousTurn)
             if type == "action.required" || type == "player.acted" { sendingAction = false }
             // An error about an earlier action (e.g. "That turn is over.") only
             // matters until the user's next turn or the end of the hand.
@@ -260,6 +262,29 @@ final class GameSession {
         } catch {
             // A message the app can't read: get a fresh snapshot instead of guessing.
             resync(from: 0)
+        }
+    }
+
+    /// Taps for the user's turn (five), and while they're still playing,
+    /// for another player's turn (one) and the start (three) and end (five)
+    /// of each hand. A turn whose deadline has passed, such as one replayed
+    /// after a reconnect, doesn't tap.
+    private func tapForEvent(_ type: String, previousTurn: String?) {
+        switch type {
+        case "action.required":
+            guard let toAct = table.toAct, toAct.actionId != previousTurn,
+                  toAct.deadline.map({ $0 > .now }) ?? true else { return }
+            if table.isYourTurn {
+                Haptics.yourTurn()
+            } else if table.yourSeatIfOut == nil {
+                Haptics.turnPassed()
+            }
+        case "hand.started" where table.yourSeatIfOut == nil:
+            Haptics.handStarted()
+        case "hand.ended" where table.yourSeatIfOut == nil:
+            Haptics.handEnded()
+        default:
+            break
         }
     }
 
