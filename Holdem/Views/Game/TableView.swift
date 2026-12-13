@@ -159,9 +159,14 @@ struct TableView: View {
 
     /// Where each seat sits around the table's rim (`TableGeometry.rimPoint`),
     /// starting with the app user's at the near end and going clockwise: two
-    /// along each side, the far ones just below the far corners. (Seats are
-    /// kept clear of the screen's edges, past which the table runs.)
-    private static let seatAngles: [Double] = [270, 205, 172, 8, 335]
+    /// along each side, the far ones up in the far corners, leaving the
+    /// middle clear for all five board cards. (Seats are kept clear of the
+    /// screen's edges, past which the table runs; the far ones get closer,
+    /// since the frame is wider than what's drawn in it.)
+    private static let seatAngles: [Double] = [270, 205, 160, 20, 335]
+
+    /// How far the far seats sit outward from the rim, in points.
+    private let farSeatNudge: CGFloat = 16
 
     /// Where a seat's things go on the table.
     struct Spots {
@@ -195,8 +200,13 @@ struct TableView: View {
         let degrees = count == Self.seatAngles.count
             ? Self.seatAngles[slot]
             : 270 - Double(slot) * 360 / Double(count)
-        let rimPoint = table3D.rimPoint(degrees: degrees)
-        let margin = SeatView.width / 2 + 2
+        var rimPoint = table3D.rimPoint(degrees: degrees)
+        let isFar = count == Self.seatAngles.count && (slot == 2 || slot == 3)
+        let margin = isFar ? SeatView.width / 2 - 10 : SeatView.width / 2 + 2
+        if isFar {
+            // Out past the rim a little, toward the screen's edge.
+            rimPoint.x += rimPoint.x < width / 2 ? -farSeatNudge : farSeatNudge
+        }
         let point = CGPoint(x: min(max(rimPoint.x, margin), width - margin),
                             y: rimPoint.y)
         let center = table3D.boardCenter
