@@ -48,13 +48,37 @@ swift scripts/draw-poker-room.swift art/PokerRoomScene.jpg Holdem/Assets.xcasset
    ```
    Until then, real attestations get `503 attestation_unavailable` with reason
    `ios_not_configured`.
-3. For the Simulator, where App Attest isn't supported, copy
+3. For Sign in with Apple, the entitlement is also in
+   `Config/Holdem.entitlements`. The app ID needs the **Sign in with Apple**
+   capability in your developer account (Xcode's automatic signing usually
+   turns it on). Then set up the server:
+   - Staging must list the bundle ID as an Apple client ID. Otherwise
+     `/auth/apple` answers `503 service_unavailable`:
+     ```sh
+     fly secrets set APPLE_CLIENT_IDS=online.holdemclose.app -a poker-server-staging
+     ```
+   - To revoke a user's Apple authorization when they unlink Apple or delete
+     their account, which Apple requires, the server also needs a key. In
+     your developer account, under **Certificates, Identifiers & Profiles →
+     Keys**, create a key with Sign in with Apple enabled and the app ID as
+     its primary app ID, and download its `.p8` file (Apple only lets you
+     download it once). Then set the team ID, the key's ID, and the file's
+     contents:
+     ```sh
+     fly secrets set APPLE_TEAM_ID=TEAMID APPLE_KEY_ID=KEYID \
+       APPLE_PRIVATE_KEY="$(cat AuthKey_KEYID.p8)" -a poker-server-staging
+     ```
+     Without the key, sign-in still works, but nothing can be revoked. Don't
+     commit the `.p8` file. The server's README has more about these
+     secrets.
+4. For the Simulator, where App Attest isn't supported, copy
    `Config/Secrets.xcconfig.example` to `Config/Secrets.xcconfig` (git-ignored)
    and fill in staging's debug key. Only Debug builds read it, and the
    **Check Attestation Debug Key** build phase fails any other build that has
    `ATTESTATION_DEBUG_KEY` set.
-4. To start test games, the account must be on staging's `TEST_GAME_USERS`
-   list. If it isn't, the Game tab shows the user ID to send to whoever runs
+5. To start test games, the account must be on staging's `TEST_GAME_USERS`
+   list. If it isn't, starting a game (**Test game** on the home screen, then
+   **Start game against 4 bots**) shows the user ID to send to whoever runs
    staging.
 
 ## Layout
@@ -63,6 +87,7 @@ swift scripts/draw-poker-room.swift art/PokerRoomScene.jpg Holdem/Assets.xcasset
 |---|---|
 | `Config/` | `.xcconfig` files, the Info.plist additions (`API_BASE_URL`, `pokerserver` URL scheme), and entitlements |
 | `Holdem/API/` | `APIClient` (an actor: request flow, token refresh, retries), `HTTPTransport`, models, and errors |
+| `Holdem/Auth/` | `AppleSignIn` (runs Apple's sign-in sheet with the server's nonce) |
 | `Holdem/Attestation/` | `AttestationManager` (an actor: App Attest and debug-key flows, fixture capture) |
 | `Holdem/Game/` | `GameSession` (the WebSocket: resync, reconnects, actions), `TableState` (the table, updated by events), and message types |
 | `Holdem/Previews/` | Sample screens for checking layouts without the server (Debug builds only; see below) |
