@@ -67,6 +67,11 @@ nonisolated struct TableState: Sendable, Equatable {
     /// Every chip bet in this hand, including the current betting round.
     var pot = 0
     var yourHoleCards: [String]?
+    /// Goes up each time hole cards are dealt (`cards.dealt`), so the table
+    /// can animate the deal; `dealtSeats` are the seats dealt in. A snapshot
+    /// of a hand already dealt sets it to 1.
+    var dealCount = 0
+    var dealtSeats: [Int] = []
     var toAct: ToAct?
     /// How long the current turn lasts, for drawing its timer.
     var turnLength = TableState.defaultTurnLength
@@ -188,6 +193,14 @@ nonisolated struct TableState: Sendable, Equatable {
             yourHoleCards = hand.yourHoleCards
             toAct = hand.toAct
             legalActions = hand.toAct?.seat == yourSeat ? hand.yourLegalActions : nil
+            // Counts as the first deal, so a game screen opening on it deals
+            // the cards out. (One already showing an earlier deal doesn't:
+            // the count starts again lower.)
+            let dealt = seats.filter(\.hasCards).map(\.seat)
+            if !dealt.isEmpty {
+                dealtSeats = dealt
+                dealCount = 1
+            }
         }
     }
 
@@ -242,6 +255,8 @@ nonisolated struct TableState: Sendable, Equatable {
             let event = try decode(CardsDealtEvent.self)
             if let cards = event.holeCards { yourHoleCards = cards }
             for seat in event.seatsDealt { update(seat) { $0.hasCards = true } }
+            dealtSeats = event.seatsDealt
+            dealCount += 1
         case "action.required":
             let event = try decode(ActionRequiredEvent.self)
             toAct = ToAct(seat: event.seat, actionId: event.actionId, deadline: event.deadline,

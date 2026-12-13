@@ -27,6 +27,10 @@ final class GameSession {
     var actionError: String?
     /// Set while an action we sent hasn't been answered yet.
     private(set) var sendingAction = false
+    /// The turn (its `actionId`) still to be tapped for. The game screen
+    /// taps once the hole cards have been dealt out on screen
+    /// (`Haptics.yourTurn` or `turnPassed`), and clears it.
+    var turnToTap: String?
     /// Set once the user has forfeited, with what the server said.
     private(set) var forfeitResult: ForfeitAck?
 
@@ -265,19 +269,18 @@ final class GameSession {
         }
     }
 
-    /// Taps for the user's turn (five), and while they're still playing,
-    /// for another player's turn (one) and the start (three) and end (five)
-    /// of each hand. A turn whose deadline has passed, such as one replayed
-    /// after a reconnect, doesn't tap.
+    /// Taps for the start (three) and end (five) of each hand while the user
+    /// is still playing. Turns are left to the game screen (`turnToTap`),
+    /// which waits for the deal: five for the user's, and while they're
+    /// still playing, one for anyone else's. A turn whose deadline has
+    /// passed, such as one replayed after a reconnect, doesn't tap.
     private func tapForEvent(_ type: String, previousTurn: String?) {
         switch type {
         case "action.required":
             guard let toAct = table.toAct, toAct.actionId != previousTurn,
                   toAct.deadline.map({ $0 > .now }) ?? true else { return }
-            if table.isYourTurn {
-                Haptics.yourTurn()
-            } else if table.yourSeatIfOut == nil {
-                Haptics.turnPassed()
+            if table.isYourTurn || table.yourSeatIfOut == nil {
+                turnToTap = toAct.actionId
             }
         case "hand.started" where table.yourSeatIfOut == nil:
             Haptics.handStarted()

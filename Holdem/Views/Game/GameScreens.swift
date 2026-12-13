@@ -244,13 +244,27 @@ struct GameScreen: View {
     let game: GameSession
     @State private var confirmForfeit = false
     @State private var forfeitRunner = RequestRunner()
+    /// The last deal shown dealt out (`TableView.shownDeal`).
+    @State private var shownDeal: Int
+
+    init(game: GameSession) {
+        self.game = game
+        _shownDeal = State(initialValue: game.table.dealCount)
+    }
 
     private var table: TableState { game.table }
+    /// Whose turn it is isn't shown until the hole cards have been dealt out.
+    private var isDealing: Bool { table.dealCount > shownDeal }
+    /// The turn, once it's shown, if it hasn't been tapped for yet.
+    private var turnTapDue: String? {
+        guard !isDealing, let id = game.turnToTap, table.toAct?.actionId == id else { return nil }
+        return id
+    }
 
     var body: some View {
         VStack(spacing: 0) {
             statusBar
-            TableView(table: table)
+            TableView(table: table, shownDeal: $shownDeal)
                 .padding(.horizontal, 8)
             bottomPanel
                 .padding()
@@ -273,6 +287,15 @@ struct GameScreen: View {
                     Button("Forfeit", role: .destructive) { confirmForfeit = true }
                 }
             }
+        }
+        .onChange(of: turnTapDue, initial: true) { _, due in
+            guard due != nil else { return }
+            if table.isYourTurn {
+                Haptics.yourTurn()
+            } else {
+                Haptics.turnPassed()
+            }
+            game.turnToTap = nil
         }
         .confirmationDialog("Forfeit this game?", isPresented: $confirmForfeit, titleVisibility: .visible) {
             Button("Forfeit", role: .destructive) {
@@ -331,6 +354,8 @@ struct GameScreen: View {
                 standings
             } else if let you = table.yourSeatIfOut {
                 Text(outText(you)).font(.headline)
+            } else if isDealing {
+                EmptyView()
             } else if table.isYourTurn, let legal = table.legalActions {
                 ActionBar(legal: legal, bigBlind: table.bigBlind, isSending: game.sendingAction) { action, amount in
                     game.act(action, amount: amount)

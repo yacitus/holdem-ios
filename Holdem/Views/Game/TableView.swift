@@ -6,6 +6,27 @@ import SwiftUI
 struct TableView: View {
     let table: TableState
 
+    /// The last deal (`TableState.dealCount`) shown dealt out. While
+    /// `table.dealCount` is higher, the hole cards are being dealt: each seat
+    /// shows only the cards that have reached it, and whose turn it is isn't
+    /// shown yet. The screen owns it, so it can hold back the action bar too;
+    /// it should start at the table's `dealCount`, so cards already dealt
+    /// when the table appears aren't dealt again.
+    @Binding var shownDeal: Int
+    /// The deal being animated, so cards from an earlier one don't count.
+    @State private var activeDeal = 0
+    /// The cards that have reached each seat during the deal.
+    @State private var landed: [Int: Int] = [:]
+    @State private var flying: [FlyingCard.Model] = []
+    /// False while the user's cards are dealt face down, until they're turned over.
+    @State private var yourCardsFaceUp = true
+
+    /// The gap between cards leaving the dealer, and each card's flight.
+    static let dealStagger: TimeInterval = 0.13
+    static let dealFlight: TimeInterval = 0.35
+
+    private var isDealing: Bool { table.dealCount > shownDeal }
+
     var body: some View {
         GeometryReader { geometry in
             let size = geometry.size
@@ -36,7 +57,10 @@ struct TableView: View {
                     let isYou = seat.seat == table.yourSeat
 
                     // Placed so the avatar's center is on the seat's spot.
-                    SeatView(seat: seat, table: table)
+                    SeatView(seat: seat, table: table,
+                             dealtCards: isDealing ? landed[seat.seat] ?? 0 : nil,
+                             yourCardsFaceUp: yourCardsFaceUp,
+                             showsTurn: !isDealing)
                         .position(x: spots.seat.x,
                                   y: spots.seat.y - SeatView.avatarSize(isYou: isYou) / 2 + SeatView.height(isYou: isYou) / 2)
 
@@ -66,11 +90,66 @@ struct TableView: View {
                 ForEach(table.seats.filter { $0.seat != table.yourSeat }) { seat in
                     let spots = self.spots(for: seat.seat, table3D: table3D, width: size.width)
                     ThrownInCards(foldCount: seat.foldCount,
-                                  from: CGPoint(x: spots.seat.x, y: spots.seat.y + SeatView.opponentCardsCenterOffset),
+                                  from: CGPoint(x: spots.seat.x, y: spots.seat.y + SeatView.cardsCenterOffset(isYou: false)),
                                   to: center)
                 }
+
+                // Hole cards on their way from the dealer.
+                ForEach(flying) { card in
+                    FlyingCard(model: card, from: center) {
+                        guard card.deal == activeDeal else { return }
+                        landed[card.seat, default: 0] += 1
+                        flying.removeAll { $0.id == card.id }
+                    }
+                }
+            }
+            .task(id: table.dealCount) {
+                await deal(table3D: table3D, width: size.width)
             }
         }
+    }
+
+    /// Deals the hole cards face down, one at a time clockwise from the seat
+    /// after the button, twice around; then turns the user's two face up.
+    private func deal(table3D: TableGeometry, width: CGFloat) async {
+        let deal = table.dealCount
+        guard deal > shownDeal else {
+            // A snapshot (which starts the count again), or nothing new.
+            shownDeal = deal
+            return
+        }
+        activeDeal = deal
+        landed = [:]
+        flying = []
+        yourCardsFaceUp = false
+
+        // Seat numbers go clockwise.
+        let count = max(table.seats.count, 5)
+        let button = table.buttonSeat ?? -1
+        let order = table.dealtSeats.sorted {
+            (($0 - button - 1) % count + count) % count < (($1 - button - 1) % count + count) % count
+        }
+        for (round, seat) in [0, 1].flatMap({ round in order.map { (round, $0) } }) {
+            let isYou = seat == table.yourSeat
+            let cardWidth = isYou ? SeatView.yourCardWidth : SeatView.opponentCardWidth
+            let spot = spots(for: seat, table3D: table3D, width: width).seat
+            // Where the card sits in the seat's fanned pair.
+            let side: CGFloat = round == 0 ? -1 : 1
+            let target = CGPoint(x: spot.x + side * (cardWidth - SeatView.cardSpacingOverlap) / 2,
+                                 y: spot.y + SeatView.cardsCenterOffset(isYou: isYou))
+            flying.append(FlyingCard.Model(id: round * 100 + seat, deal: deal, seat: seat,
+                                           to: target, width: cardWidth, angle: side * 6))
+            try? await Task.sleep(for: .seconds(Self.dealStagger))
+            if Task.isCancelled { return }
+        }
+        try? await Task.sleep(for: .seconds(Self.dealFlight))
+        if Task.isCancelled { return }
+        yourCardsFaceUp = true
+        try? await Task.sleep(for: .seconds(FlipCardView.flipDuration))
+        if Task.isCancelled { return }
+        shownDeal = deal
+        landed = [:]
+        flying = []
     }
 
     /// Room above the table for the far seats' avatars.
@@ -276,6 +355,80 @@ private struct ThrownInCards: View {
     }
 }
 
+/// A hole card flying face down from the dealer (the middle of the table)
+/// to a seat, turning and growing to the seat's card size on the way.
+private struct FlyingCard: View {
+    struct Model: Identifiable {
+        let id: Int
+        /// The deal (`TableState.dealCount`) it belongs to.
+        let deal: Int
+        let seat: Int
+        let to: CGPoint
+        let width: CGFloat
+        /// Its tilt when it lands, to match the seat's fanned cards.
+        let angle: Double
+    }
+
+    let model: Model
+    let from: CGPoint
+    let onLanded: () -> Void
+    @State private var arrived = false
+
+    var body: some View {
+        CardView(card: nil, width: model.width)
+            .scaleEffect(arrived ? 1 : 0.6)
+            .rotationEffect(.degrees(arrived ? model.angle : model.angle - 180))
+            .position(arrived ? model.to : from)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+            .onAppear {
+                withAnimation(.easeOut(duration: TableView.dealFlight)) {
+                    arrived = true
+                } completion: {
+                    onLanded()
+                }
+            }
+    }
+}
+
+/// One of the user's hole cards, turned face up about its vertical axis
+/// when `faceUp` becomes true: the back turns edge-on, then the face turns in.
+private struct FlipCardView: View {
+    let card: String?
+    let faceUp: Bool
+    let width: CGFloat
+    @State private var showingFace: Bool
+    @State private var angle: Double = 0
+
+    static let flipDuration: TimeInterval = 0.36
+
+    init(card: String?, faceUp: Bool, width: CGFloat) {
+        self.card = card
+        self.faceUp = faceUp
+        self.width = width
+        _showingFace = State(initialValue: faceUp)
+    }
+
+    var body: some View {
+        CardView(card: showingFace ? card : nil, width: width)
+            .rotation3DEffect(.degrees(angle), axis: (x: 0, y: 1, z: 0), perspective: 0.4)
+            .onChange(of: faceUp) { _, up in
+                guard up else {
+                    showingFace = false
+                    return
+                }
+                Task {
+                    let half = Self.flipDuration / 2
+                    withAnimation(.easeIn(duration: half)) { angle = 90 }
+                    try? await Task.sleep(for: .seconds(half))
+                    showingFace = true
+                    angle = -90
+                    withAnimation(.easeOut(duration: half)) { angle = 0 }
+                }
+            }
+    }
+}
+
 /// The pot's chips flying from the middle of the table to each winner's
 /// avatar, a few at a time, each time `trigger` goes up.
 private struct ChipFlight: View {
@@ -355,6 +508,12 @@ struct ChipView: View {
 private struct SeatView: View {
     let seat: TableSeat
     let table: TableState
+    /// While the hole cards are being dealt, how many have reached this seat.
+    var dealtCards: Int?
+    /// False while the user's own cards are still face down from the deal.
+    var yourCardsFaceUp = true
+    /// False while the hole cards are being dealt, to hold back the turn timer.
+    var showsTurn = true
 
     /// The app user's avatar and cards are a little bigger than everyone else's.
     static func avatarSize(isYou: Bool) -> CGFloat { isYou ? 66 : 52 }
@@ -363,11 +522,13 @@ private struct SeatView: View {
     /// label. It's fixed, and the content is top-aligned, so the avatar
     /// doesn't move when the labels below it change.
     static func height(isYou: Bool) -> CGFloat { isYou ? 176 : 150 }
-    /// How far below the avatar's center an opponent's cards are centered.
-    static var opponentCardsCenterOffset: CGFloat {
-        let height = CardView.height(forWidth: opponentCardWidth)
-        return avatarSize(isYou: false) / 2 - cardsOverlap + height / 2
+    /// How far below the avatar's center the seat's cards are centered.
+    static func cardsCenterOffset(isYou: Bool) -> CGFloat {
+        let height = CardView.height(forWidth: isYou ? yourCardWidth : opponentCardWidth)
+        return avatarSize(isYou: isYou) / 2 - cardsOverlap + height / 2
     }
+    /// How much the two cards overlap.
+    static let cardSpacingOverlap: CGFloat = 10
     static let opponentCardWidth: CGFloat = 24
     static let yourCardWidth: CGFloat = 42
 
@@ -390,7 +551,7 @@ private struct SeatView: View {
     @State private var flashOn = false
 
     private var isYou: Bool { seat.seat == table.yourSeat }
-    private var isTheirTurn: Bool { table.toAct?.seat == seat.seat }
+    private var isTheirTurn: Bool { showsTurn && table.toAct?.seat == seat.seat }
 
     var body: some View {
         VStack(spacing: 2) {
@@ -479,10 +640,18 @@ private struct SeatView: View {
             nil
         }
         if let shown {
-            HStack(spacing: -10) {
+            HStack(spacing: -Self.cardSpacingOverlap) {
                 ForEach(Array(shown.enumerated()), id: \.offset) { index, card in
-                    CardView(card: card, width: cardWidth)
-                        .rotationEffect(.degrees(index == 0 ? -6 : 6))
+                    Group {
+                        if isYou, table.yourHoleCards != nil {
+                            FlipCardView(card: card, faceUp: yourCardsFaceUp, width: cardWidth)
+                        } else {
+                            CardView(card: card, width: cardWidth)
+                        }
+                    }
+                    .rotationEffect(.degrees(index == 0 ? -6 : 6))
+                    // During the deal, only the cards that have arrived.
+                    .opacity(index < (dealtCards ?? 2) ? 1 : 0)
                 }
             }
             // Dimmed once folded, like the avatar.

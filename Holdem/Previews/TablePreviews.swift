@@ -39,6 +39,12 @@ enum TablePreview {
         /// out, the hand ends, and the next one starts with the blinds
         /// flashing at 20/40.
         case blinds
+        /// A new hand; then, after the table opens, the hole cards are dealt
+        /// around the table and the user's turned face up.
+        case deal
+        /// An empty table, as when a game opens; then the snapshot of its
+        /// first hand arrives, and its cards are dealt around the table.
+        case opening
     }
 
     /// The scenario from the launch arguments, if the app was launched with `-tablePreview`.
@@ -80,6 +86,12 @@ enum TablePreview {
         switch scenario {
         case .headsup:
             break
+        case .opening:
+            // Nothing yet: the snapshot comes later (`followUps`).
+            return table
+        case .deal:
+            // Just the hand's start; the cards come later (`followUps`).
+            events.removeLast()
         case .fold:
             // The flop's events; the folds come later (`followUps`).
             return Self.table(.flop, button: button)
@@ -169,7 +181,7 @@ enum TablePreview {
     }
 
     /// Events applied one by one after the table opens, for scenarios that
-    /// show an animation.
+    /// show an animation. Lines of one entry are applied together.
     static func followUps(_ scenario: Scenario, button: Int = 4) -> [String] {
         if scenario == .blinds {
             let next = JSONCoding.formatDate(.now.addingTimeInterval(93))
@@ -177,6 +189,36 @@ enum TablePreview {
                 #"{"type":"hand.ended","data":{"handNumber":1}}"#,
                 #"{"type":"blinds.increased","data":{"level":2,"smallBlind":20,"bigBlind":40,"nextIncreaseAt":"\#(next)"}}"#,
                 #"{"type":"hand.started","data":{"handNumber":2,"buttonSeat":0,"smallBlindSeat":1,"bigBlindSeat":2,"smallBlind":20,"bigBlind":40,"stacks":{"0":1000,"1":1000,"2":1000,"3":1000,"4":1000}}}"#,
+            ]
+        }
+        if scenario == .opening {
+            let sb = (button + 1) % 5, bb = (button + 2) % 5, first = (button + 3) % 5
+            let deadline = JSONCoding.formatDate(.now.addingTimeInterval(24))
+            let next = JSONCoding.formatDate(.now.addingTimeInterval(90))
+            let names = ["bot_00000000000a", "bot_00000000000b", "You", "bot_00000000000c", "bot_00000000000d"]
+            let seats = (0..<5).map { seat in
+                let bet = seat == sb ? 10 : seat == bb ? 20 : 0
+                return #"{"seat":\#(seat),"username":"\#(names[seat])","stack":\#(1000 - bet),"status":"active","connected":\#(seat == 2),"streetBet":\#(bet),"hasCards":true}"#
+            }
+            let legal = first == 2
+                ? #","yourLegalActions":{"toCall":20,"actions":[{"action":"fold"},{"action":"call","amount":20},{"action":"raise","min":40,"max":1000},{"action":"all_in","amount":1000}]}"#
+                : ""
+            return [
+                #"{"type":"game.snapshot","gameId":"gme_preview","data":{"gameId":"gme_preview","gameTypeId":"gt_test_bots","status":"in_progress","seq":5,"blinds":{"level":1,"smallBlind":10,"bigBlind":20,"nextIncreaseAt":"\#(next)"},"seats":[\#(seats.joined(separator: ","))],"yourSeat":2,"hand":{"handNumber":1,"buttonSeat":\#(button),"smallBlindSeat":\#(sb),"bigBlindSeat":\#(bb),"street":"preflop","board":[],"pots":[],"yourHoleCards":["As","Kd"],"toAct":{"seat":\#(first),"actionId":"act_1_1","deadline":"\#(deadline)","timeoutAction":"fold"}\#(legal)},"standings":null}}"#,
+            ]
+        }
+        if scenario == .deal {
+            // The first turn comes with the cards, as from the server; the
+            // table holds it back until they're dealt out.
+            let first = (button + 3) % 5
+            let deadline = JSONCoding.formatDate(.now.addingTimeInterval(24))
+            let legal = first == 2
+                ? #","legalActions":{"toCall":20,"actions":[{"action":"fold"},{"action":"call","amount":20},{"action":"raise","min":40,"max":1000},{"action":"all_in","amount":1000}]}"#
+                : ""
+            return [
+                #"{"type":"cards.dealt","data":{"holeCards":["As","Kd"],"seatsDealt":[0,1,2,3,4]}}"#
+                    + "\n"
+                    + #"{"type":"action.required","data":{"seat":\#(first),"actionId":"act_1_1","deadline":"\#(deadline)","timeoutAction":"fold"\#(legal)}}"#,
             ]
         }
         guard scenario == .fold else { return [] }
@@ -216,8 +258,11 @@ struct TablePreviewScreen: View {
     @State private var table: TableState
     /// Applied a little apart once the screen appears (`TablePreview.followUps`).
     private let followUps: [String]
+    /// As on the game screen (`TableView.shownDeal`).
+    @State private var shownDeal: Int
     init(table: TableState, followUps: [String] = []) {
         _table = State(initialValue: table)
+        _shownDeal = State(initialValue: table.dealCount)
         self.followUps = followUps
     }
 
@@ -235,13 +280,15 @@ struct TablePreviewScreen: View {
                     }
                     .padding(.horizontal)
                     .padding(.vertical, 6)
-                    TableView(table: table)
+                    TableView(table: table, shownDeal: $shownDeal)
                         .padding(.horizontal, 8)
                     // A VStack, not a Group: it keeps its height even when empty, as
                     // the Game tab's does.
                     VStack {
                         if let you = table.yourSeatIfOut {
                             Text("You're out, in place \(you.finishPlace ?? 0).").font(.headline)
+                        } else if table.dealCount > shownDeal {
+                            EmptyView()
                         } else if table.isYourTurn, let legal = table.legalActions {
                             ActionBar(legal: legal, bigBlind: table.bigBlind, isSending: false) { _, _ in }
                         } else if let toAct = table.toAct {
@@ -263,9 +310,11 @@ struct TablePreviewScreen: View {
         .task {
             for json in followUps {
                 try? await Task.sleep(for: .seconds(1.5))
-                let data = Data(json.utf8)
-                if let envelope = try? JSONCoding.makeDecoder().decode(ServerEnvelope.self, from: data) {
-                    _ = try? table.apply(type: envelope.type, data: data)
+                for line in json.split(separator: "\n") {
+                    let data = Data(line.utf8)
+                    if let envelope = try? JSONCoding.makeDecoder().decode(ServerEnvelope.self, from: data) {
+                        _ = try? table.apply(type: envelope.type, data: data)
+                    }
                 }
             }
             // A finished hand: pay the winnings as GameSession does, a little
@@ -290,5 +339,7 @@ struct TablePreviewScreen: View {
 #Preview("Four-digit bets") { TablePreviewScreen(table: TablePreview.table(.bigbets)) }
 #Preview("Heads-up, your button") { TablePreviewScreen(table: TablePreview.table(.headsup, button: 2)) }
 #Preview("Blinds double") { TablePreviewScreen(table: TablePreview.table(.blinds), followUps: TablePreview.followUps(.blinds)) }
+#Preview("Deal") { TablePreviewScreen(table: TablePreview.table(.deal), followUps: TablePreview.followUps(.deal)) }
+#Preview("Opening a game") { TablePreviewScreen(table: TablePreview.table(.opening), followUps: TablePreview.followUps(.opening)) }
 #Preview("Button on your seat") { TablePreviewScreen(table: TablePreview.table(.preflop, button: 2)) }
 #endif
