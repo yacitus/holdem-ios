@@ -85,6 +85,9 @@ nonisolated struct TableState: Sendable, Equatable {
     /// When the result was shown, and when the server starts the next hand
     /// (from `hand.ended`): the progress bar fills in between.
     var resultShownAt: Date?
+    /// When the latest flop, turn, or river arrived (`street.dealt`), so the
+    /// screen can wait for its cards to be turned face up.
+    var boardDealtAt: Date?
     var nextHandStartsAt: Date?
     /// Everyone left, or all but one, is all-in, and their cards have been
     /// turned face up (`hands.revealed` with reason `all_in`). Until the
@@ -149,6 +152,17 @@ nonisolated struct TableState: Sendable, Equatable {
     }
 
     var isYourTurn: Bool { toAct != nil && toAct?.seat == yourSeat && legalActions != nil }
+
+    /// While the user is still in the hand and could act later in this
+    /// betting round, what calling would cost them now (0 when they could
+    /// check), for preselecting an action. `nil` once they've folded or are
+    /// all-in, between hands, and in an all-in run-out.
+    var yourCallAmount: Int? {
+        guard handNumber != nil, !hasEnded, winners.isEmpty, !isAllIn,
+              let you = yourSeat.flatMap(seat), you.hasCards, you.status == "active" else { return nil }
+        let highest = seats.map(\.streetBet).max() ?? 0
+        return min(max(0, highest - you.streetBet), you.stack)
+    }
     var hasEnded: Bool { status == "ended" }
     /// The app user's seat, once they've busted or forfeited.
     var yourSeatIfOut: TableSeat? {
@@ -279,6 +293,7 @@ nonisolated struct TableState: Sendable, Equatable {
             let event = try decode(StreetDealtEvent.self)
             newBoardFrom = board.count
             board = event.board
+            boardDealtAt = .now
             toAct = nil
             legalActions = nil
             for index in seats.indices {
@@ -340,6 +355,7 @@ nonisolated struct TableState: Sendable, Equatable {
         awardWinnings()
         winners = []
         resultShownAt = nil
+        boardDealtAt = nil
         nextHandStartsAt = nil
         handNumber = event.handNumber
         buttonSeat = event.buttonSeat

@@ -63,3 +63,49 @@ struct ActionBar: View {
         .tint(tint)
     }
 }
+
+/// While the user waits for their turn: Fold, and Check or Call, to pick in
+/// advance. Each has a checkbox; picking one unpicks any other, and picking
+/// the checked one again unpicks it.
+struct PreselectBar: View {
+    /// What calling costs now (0: checking is free).
+    let toCall: Int
+    let selection: GameSession.Preselection?
+    let select: (GameSession.Preselection?) -> Void
+
+    var body: some View {
+        HStack(spacing: 8) {
+            option("Fold", .fold, tint: .red)
+            if toCall == 0 {
+                option("Check", .check, tint: .blue)
+            } else {
+                option("Call \(toCall)", .call(toCall), tint: .blue)
+            }
+        }
+    }
+
+    private func option(_ title: String, _ value: GameSession.Preselection, tint: Color) -> some View {
+        let checked = selection == value
+        return Button {
+            select(checked ? nil : value)
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: checked ? "checkmark.square.fill" : "square")
+                    .font(.title3)
+                Text(title)
+                    .font(.subheadline.weight(.semibold))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+            }
+            .frame(maxWidth: .infinity, minHeight: 36)
+        }
+        // Checked, it's filled in like the turn's own buttons; unchecked, it
+        // stays an outline, a tentative choice.
+        .buttonStyle(.bordered)
+        .tint(tint)
+        .background(RoundedRectangle(cornerRadius: 10).fill(tint.opacity(checked ? 0.45 : 0)))
+        .accessibilityLabel(title)
+        .accessibilityValue(checked ? "Selected" : "Not selected")
+        .accessibilityHint("Takes this action when your turn comes")
+    }
+}

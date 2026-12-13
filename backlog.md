@@ -1,2 +1,1 @@
-- checkbox buttons to pre-select check or fold before your turn
 - allow players to show cards after they're out of the hand (or after a showdown)

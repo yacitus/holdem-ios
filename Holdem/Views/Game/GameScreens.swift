@@ -273,6 +273,9 @@ struct GameScreen: View {
     @State private var forfeitRunner = RequestRunner()
     /// The last deal shown dealt out (`TableView.shownDeal`).
     @State private var shownDeal: Int
+    /// Bumped once newly dealt board cards are all face up, to show the
+    /// preselect buttons again (`boardRevealing`).
+    @State private var boardRevealedTick = 0
 
     init(game: GameSession) {
         self.game = game
@@ -280,6 +283,17 @@ struct GameScreen: View {
     }
 
     private var table: TableState { game.table }
+    /// When the flop, turn, or river just dealt will be all face up.
+    private var boardRevealEnds: Date? {
+        table.boardDealtAt.map {
+            $0.addingTimeInterval(DealtCardView.revealDuration(table.board.count - table.newBoardFrom))
+        }
+    }
+    /// The flop, turn, or river is still being turned face up.
+    private var boardRevealing: Bool {
+        _ = boardRevealedTick
+        return boardRevealEnds.map { Date.now < $0 } ?? false
+    }
     /// Whose turn it is isn't shown until the hole cards have been dealt out.
     private var isDealing: Bool { table.dealCount > shownDeal }
     /// The turn, once it's shown, if it hasn't been tapped for yet.
@@ -315,6 +329,12 @@ struct GameScreen: View {
                     Button("Forfeit", role: .destructive) { confirmForfeit = true }
                 }
             }
+        }
+        .task(id: boardRevealEnds) {
+            guard let ends = boardRevealEnds, ends > .now else { return }
+            try? await Task.sleep(for: .seconds(ends.timeIntervalSinceNow))
+            guard !Task.isCancelled else { return }
+            boardRevealedTick += 1
         }
         .onChange(of: turnTapDue, initial: true) { _, due in
             guard due != nil else { return }
@@ -388,6 +408,10 @@ struct GameScreen: View {
                 ActionBar(legal: legal, bigBlind: table.bigBlind, isSending: game.sendingAction) { action, amount in
                     game.act(action, amount: amount)
                 }
+            } else if let toCall = table.yourCallAmount, table.toAct != nil, !boardRevealing {
+                // Not between betting rounds: not once a round is over, nor
+                // until the next street's cards are face up.
+                PreselectBar(toCall: toCall, selection: game.preselection) { game.preselection = $0 }
             }
         }
     }

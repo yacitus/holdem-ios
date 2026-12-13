@@ -267,6 +267,7 @@ enum TablePreview {
 /// layout matters, because the table's size decides where things go.
 struct TablePreviewScreen: View {
     @State private var table: TableState
+    @State private var preselection: GameSession.Preselection?
     /// Applied a little apart once the screen appears (`TablePreview.followUps`).
     private let followUps: [String]
     /// As on the game screen (`TableView.shownDeal`).
@@ -303,6 +304,8 @@ struct TablePreviewScreen: View {
                             EmptyView()
                         } else if table.isYourTurn, let legal = table.legalActions {
                             ActionBar(legal: legal, bigBlind: table.bigBlind, isSending: false) { _, _ in }
+                        } else if let toCall = table.yourCallAmount, table.toAct != nil {
+                            PreselectBar(toCall: toCall, selection: preselection) { preselection = $0 }
                         }
                     }
                     .padding()

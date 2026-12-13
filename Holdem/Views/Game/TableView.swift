@@ -254,7 +254,7 @@ private struct CenterView: View {
                     // one; the flop's three a moment apart.
                     let order = index - table.newBoardFrom
                     DealtCardView(card: card, width: 38,
-                                  flipDelay: order >= 0 ? .seconds(0.35 + 0.35 * Double(order)) : nil)
+                                  flipDelay: order >= 0 ? .seconds(DealtCardView.flipDelay(order)) : nil)
                         .transition(.scale.combined(with: .opacity))
                 }
             }
@@ -289,7 +289,17 @@ private struct CenterView: View {
 
 /// A board card that's dealt face down and then flipped face up, turning
 /// about its vertical axis: the back turns edge-on, then the face turns in.
-private struct DealtCardView: View {
+struct DealtCardView: View {
+    /// When the `order`th newly dealt card starts to flip (the flop's three
+    /// a moment apart), and how long the flip takes.
+    static func flipDelay(_ order: Int) -> TimeInterval { 0.35 + 0.35 * Double(order) }
+    static let flipDuration: TimeInterval = 0.36
+
+    /// How long `count` newly dealt cards take to all be face up.
+    static func revealDuration(_ count: Int) -> TimeInterval {
+        count > 0 ? flipDelay(count - 1) + flipDuration : 0
+    }
+
     let card: String
     let width: CGFloat
     @State private var faceUp: Bool
@@ -312,11 +322,11 @@ private struct DealtCardView: View {
                 guard let flipDelay, !faceUp else { return }
                 try? await Task.sleep(for: flipDelay)
                 guard !Task.isCancelled else { return }
-                withAnimation(.easeIn(duration: 0.18)) { angle = 90 }
-                try? await Task.sleep(for: .seconds(0.18))
+                withAnimation(.easeIn(duration: Self.flipDuration / 2)) { angle = 90 }
+                try? await Task.sleep(for: .seconds(Self.flipDuration / 2))
                 faceUp = true
                 angle = -90
-                withAnimation(.easeOut(duration: 0.18)) { angle = 0 }
+                withAnimation(.easeOut(duration: Self.flipDuration / 2)) { angle = 0 }
             }
     }
 }

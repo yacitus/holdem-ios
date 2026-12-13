@@ -31,6 +31,17 @@ final class GameSession {
     /// taps once the hole cards have been dealt out on screen
     /// (`Haptics.yourTurn` or `turnPassed`), and clears it.
     var turnToTap: String?
+    /// The action the user has picked in advance, while waiting for their
+    /// turn (`PreselectBar`). Taken when the turn comes if it still applies;
+    /// dropped when it no longer can.
+    var preselection: Preselection?
+
+    enum Preselection: Equatable {
+        case fold
+        case check
+        /// Calling exactly this much: a raise after it was picked unpicks it.
+        case call(Int)
+    }
     /// Set once the user has forfeited, with what the server said.
     private(set) var forfeitResult: ForfeitAck?
 
@@ -256,6 +267,7 @@ final class GameSession {
             try table.apply(type: type, data: data)
             tapForEvent(type, previousTurn: previousTurn)
             if type == "action.required" || type == "player.acted" { sendingAction = false }
+            updatePreselection(after: type)
             // An error about an earlier action (e.g. "That turn is over.") only
             // matters until the user's next turn or the end of the hand.
             if type == "hand.ended" || (type == "action.required" && table.isYourTurn) {
@@ -266,6 +278,40 @@ final class GameSession {
         } catch {
             // A message the app can't read: get a fresh snapshot instead of guessing.
             resync(from: 0)
+        }
+    }
+
+    /// Takes the preselected action when the user's turn comes, if it still
+    /// applies (otherwise the action bar shows as usual), and drops one that
+    /// no longer can: a check after someone bets, or a call after the amount
+    /// to call goes up.
+    private func updatePreselection(after type: String) {
+        if type == "hand.started" { preselection = nil }
+        guard let picked = preselection else { return }
+        if type == "action.required", table.isYourTurn, let legal = table.legalActions {
+            preselection = nil
+            let action: String? = switch picked {
+            // Folding when the user could check for free would waste the hand.
+            case .fold: legal.toCall > 0 && legal.option("fold") != nil ? "fold" : nil
+            case .check: legal.option("check") != nil ? "check" : nil
+            case .call(let amount):
+                legal.option("call").map { ($0.amount ?? legal.toCall) == amount } == true ? "call" : nil
+            }
+            if let action {
+                // Acted straight away: no taps for this turn.
+                turnToTap = nil
+                act(action)
+            }
+            return
+        }
+        guard let toCall = table.yourCallAmount else {
+            preselection = nil
+            return
+        }
+        switch picked {
+        case .check where toCall > 0: preselection = nil
+        case .call(let amount) where amount != toCall: preselection = nil
+        default: break
         }
     }
 
