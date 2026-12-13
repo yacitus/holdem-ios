@@ -35,6 +35,10 @@ enum TablePreview {
         /// The flop; then, after the table opens, the bots fold one by one, to
         /// show their cards being thrown in.
         case fold
+        /// Pre-flop with the blinds about to double; then the countdown runs
+        /// out, the hand ends, and the next one starts with the blinds
+        /// flashing at 20/40.
+        case blinds
     }
 
     /// The scenario from the launch arguments, if the app was launched with `-tablePreview`.
@@ -48,11 +52,12 @@ enum TablePreview {
 
     static func table(_ scenario: Scenario, button: Int = 4) -> TableState {
         var table = TableState(gameId: "gme_preview", yourSeat: 2)
+        let nextBlindsText = JSONCoding.formatDate(.now.addingTimeInterval(scenario == .blinds ? 3 : 72))
         let sb = (button + 1) % 5, bb = (button + 2) % 5
         // The bots show as not connected, as in real snapshots: they have no
         // WebSocket of their own.
         var events = [
-            #"{"type":"game.snapshot","gameId":"gme_preview","data":{"gameId":"gme_preview","gameTypeId":"gt_test_bots","status":"in_progress","seq":1,"blinds":{"level":1,"smallBlind":10,"bigBlind":20},"seats":[{"seat":0,"username":"bot_00000000000a","stack":1000,"status":"active","connected":false},{"seat":1,"username":"bot_00000000000b","stack":1000,"status":"active","connected":false},{"seat":2,"username":"You","stack":1000,"status":"active"},{"seat":3,"username":"bot_00000000000c","stack":1000,"status":"active","connected":false},{"seat":4,"username":"bot_00000000000d","stack":1000,"status":"active","connected":false}],"yourSeat":2,"hand":null,"standings":null}}"#,
+            #"{"type":"game.snapshot","gameId":"gme_preview","data":{"gameId":"gme_preview","gameTypeId":"gt_test_bots","status":"in_progress","seq":1,"blinds":{"level":1,"smallBlind":10,"bigBlind":20,"nextIncreaseAt":"\#(nextBlindsText)"},"seats":[{"seat":0,"username":"bot_00000000000a","stack":1000,"status":"active","connected":false},{"seat":1,"username":"bot_00000000000b","stack":1000,"status":"active","connected":false},{"seat":2,"username":"You","stack":1000,"status":"active"},{"seat":3,"username":"bot_00000000000c","stack":1000,"status":"active","connected":false},{"seat":4,"username":"bot_00000000000d","stack":1000,"status":"active","connected":false}],"yourSeat":2,"hand":null,"standings":null}}"#,
             #"{"type":"hand.started","seq":2,"data":{"handNumber":1,"buttonSeat":\#(button),"smallBlindSeat":\#(sb),"bigBlindSeat":\#(bb),"smallBlind":10,"bigBlind":20,"stacks":{"0":1000,"1":1000,"2":1000,"3":1000,"4":1000}}}"#,
             #"{"type":"blinds.posted","seq":3,"data":{"posts":[{"seat":\#(sb),"type":"small_blind","amount":10},{"seat":\#(bb),"type":"big_blind","amount":20}],"pot":30}}"#,
             #"{"type":"cards.dealt","seq":4,"data":{"holeCards":["As","Kd"],"seatsDealt":[0,1,2,3,4]}}"#,
@@ -83,7 +88,7 @@ enum TablePreview {
             for (offset, seat) in ([2] + others).enumerated() {
                 events.append(acted(seat, offset == 0 ? "bet" : "raise", bet: 1000 + offset * 100, stack: 0, pot: 5000))
             }
-        case .preflop:
+        case .preflop, .blinds:
             events += [
                 acted(others[0], "raise", bet: 60, stack: 940, pot: 90),
                 // A timed-out fold, to show its red label.
@@ -166,6 +171,14 @@ enum TablePreview {
     /// Events applied one by one after the table opens, for scenarios that
     /// show an animation.
     static func followUps(_ scenario: Scenario, button: Int = 4) -> [String] {
+        if scenario == .blinds {
+            let next = JSONCoding.formatDate(.now.addingTimeInterval(93))
+            return [
+                #"{"type":"hand.ended","data":{"handNumber":1}}"#,
+                #"{"type":"blinds.increased","data":{"level":2,"smallBlind":20,"bigBlind":40,"nextIncreaseAt":"\#(next)"}}"#,
+                #"{"type":"hand.started","data":{"handNumber":2,"buttonSeat":0,"smallBlindSeat":1,"bigBlindSeat":2,"smallBlind":20,"bigBlind":40,"stacks":{"0":1000,"1":1000,"2":1000,"3":1000,"4":1000}}}"#,
+            ]
+        }
         guard scenario == .fold else { return [] }
         // The bots still holding cards, other than the one whose turn it is.
         let table = table(.flop, button: button)
@@ -218,9 +231,7 @@ struct TablePreviewScreen: View {
                             .padding(.vertical, 3)
                             .background(Capsule().fill(Color.orange.opacity(0.25)))
                         Spacer()
-                        Text("Hand \(table.handNumber ?? 1) · Blinds \(table.smallBlind)/\(table.bigBlind)")
-                            .font(.caption.monospacedDigit())
-                            .foregroundStyle(.secondary)
+                        BlindsStatus(table: table)
                     }
                     .padding(.horizontal)
                     .padding(.vertical, 6)
@@ -252,7 +263,10 @@ struct TablePreviewScreen: View {
         .task {
             for json in followUps {
                 try? await Task.sleep(for: .seconds(1.5))
-                _ = try? table.apply(type: "player.acted", data: Data(json.utf8))
+                let data = Data(json.utf8)
+                if let envelope = try? JSONCoding.makeDecoder().decode(ServerEnvelope.self, from: data) {
+                    _ = try? table.apply(type: envelope.type, data: data)
+                }
             }
             // A finished hand: pay the winnings as GameSession does, a little
             // sooner, so the chips' flight can be seen.
@@ -275,5 +289,6 @@ struct TablePreviewScreen: View {
 #Preview("You folded") { TablePreviewScreen(table: TablePreview.table(.folded)) }
 #Preview("Four-digit bets") { TablePreviewScreen(table: TablePreview.table(.bigbets)) }
 #Preview("Heads-up, your button") { TablePreviewScreen(table: TablePreview.table(.headsup, button: 2)) }
+#Preview("Blinds double") { TablePreviewScreen(table: TablePreview.table(.blinds), followUps: TablePreview.followUps(.blinds)) }
 #Preview("Button on your seat") { TablePreviewScreen(table: TablePreview.table(.preflop, button: 2)) }
 #endif

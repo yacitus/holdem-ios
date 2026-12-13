@@ -61,6 +61,8 @@ nonisolated struct GameStateDTO: Decodable, Sendable {
         let level: Int?
         let smallBlind: Int
         let bigBlind: Int
+        /// When the blinds next double; `nil` for levels counted in hands.
+        let nextIncreaseAt: Date?
     }
 
     struct Seat: Decodable, Sendable {
@@ -234,6 +236,7 @@ nonisolated struct BlindsIncreasedEvent: Decodable, Sendable {
     let level: Int?
     let smallBlind: Int
     let bigBlind: Int
+    let nextIncreaseAt: Date?
 }
 
 nonisolated struct PlayerConnectionEvent: Decodable, Sendable {

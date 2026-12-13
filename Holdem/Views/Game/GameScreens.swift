@@ -70,7 +70,7 @@ struct StartGameView: View {
                 }
                 .disabled(!canStart)
             } footer: {
-                Text("Entry fee: 1,000 chips. Blinds start at 10/20 and double every 10 hands.")
+                Text("Entry fee: 1,000 chips. Blinds start at 10/20 and double every 90 seconds.")
             }
 
             if notATester {
@@ -299,11 +299,7 @@ struct GameScreen: View {
                 .accessibilityHint("Copies the seed")
             }
             Spacer()
-            if let hand = table.handNumber {
-                Text("Hand \(hand) · Blinds \(table.smallBlind)/\(table.bigBlind)")
-                    .font(.caption.monospacedDigit())
-                    .foregroundStyle(.secondary)
-            }
+            BlindsStatus(table: table)
         }
         .padding(.horizontal)
         .padding(.vertical, 6)

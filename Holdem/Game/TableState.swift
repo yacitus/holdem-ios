@@ -37,12 +37,24 @@ nonisolated struct TableSeat: Identifiable, Sendable, Equatable {
 /// kept up to date by applying events (API §10.5). It only changes in
 /// `apply`, so it can be tested without a socket.
 nonisolated struct TableState: Sendable, Equatable {
+    struct Blinds: Sendable, Equatable {
+        let small: Int
+        let big: Int
+    }
+
     let gameId: String
     var yourSeat: Int?
     var seats: [TableSeat] = []
     var status = "in_progress"
+    /// The blinds of the hand being played (or the last one).
     var smallBlind = 0
     var bigBlind = 0
+    /// When the blinds next double, for the countdown; `nil` when the
+    /// game's levels are counted in hands.
+    var nextBlindsAt: Date?
+    /// The blinds for the next hand, once they've gone up
+    /// (`blinds.increased`) and until that hand starts.
+    var nextBlinds: Blinds?
     var handNumber: Int?
     var buttonSeat: Int?
     var smallBlindSeat: Int?
@@ -154,6 +166,7 @@ nonisolated struct TableState: Sendable, Equatable {
         status = state.status
         smallBlind = state.blinds?.smallBlind ?? 0
         bigBlind = state.blinds?.bigBlind ?? 0
+        nextBlindsAt = state.blinds?.nextIncreaseAt
         standings = state.standings
         lastSeq = state.seq ?? seq ?? old.lastSeq
         seats = state.seats.sorted { $0.seat < $1.seat }.map { dto in
@@ -275,7 +288,9 @@ nonisolated struct TableState: Sendable, Equatable {
             nextHandStartsAt = try decode(HandEndedEvent.self).nextHandStartsAt
         case "blinds.increased":
             // The new blinds start with the next hand, and `hand.started` carries them.
-            break
+            let event = try decode(BlindsIncreasedEvent.self)
+            nextBlindsAt = event.nextIncreaseAt
+            nextBlinds = Blinds(small: event.smallBlind, big: event.bigBlind)
         case "player.connection":
             let event = try decode(PlayerConnectionEvent.self)
             update(event.seat) { $0.connected = event.connected }
@@ -310,6 +325,7 @@ nonisolated struct TableState: Sendable, Equatable {
         bigBlindSeat = event.bigBlindSeat
         smallBlind = event.smallBlind
         bigBlind = event.bigBlind
+        nextBlinds = nil
         board = []
         newBoardFrom = 0
         pot = 0
