@@ -239,6 +239,32 @@ private struct StartErrorView: View {
 
 // MARK: - Playing
 
+/// "Waiting for bot 1…" while it's someone else's turn, or "ALL IN!" once
+/// the all-in players' cards are turned face up, centered under the status
+/// bar. It keeps its height when empty, so the table doesn't move.
+struct WaitingLine: View {
+    let table: TableState
+    /// False to leave it empty, e.g. while the cards are being dealt.
+    var isShown = true
+
+    private var text: String? {
+        guard isShown, !table.hasEnded else { return nil }
+        if table.isAllIn { return "ALL IN!" }
+        guard table.yourSeatIfOut == nil, !table.isYourTurn, let toAct = table.toAct else { return nil }
+        return "Waiting for \(table.name(of: toAct.seat))…"
+    }
+
+    var body: some View {
+        Text(text ?? " ")
+            .font(table.isAllIn ? .subheadline.weight(.heavy) : .subheadline)
+            .foregroundStyle(table.isAllIn ? AnyShapeStyle(Color.yellow) : AnyShapeStyle(.secondary))
+            .lineLimit(1)
+            .frame(maxWidth: .infinity)
+            .padding(.bottom, 4)
+            .accessibilityHidden(text == nil)
+    }
+}
+
 /// The table, the app user's actions, and the game's status.
 struct GameScreen: View {
     @Environment(AppModel.self) private var model
@@ -265,6 +291,7 @@ struct GameScreen: View {
     var body: some View {
         VStack(spacing: 0) {
             statusBar
+            WaitingLine(table: table, isShown: game.forfeitResult == nil && !isDealing)
             TableView(table: table, shownDeal: $shownDeal)
                 .padding(.horizontal, 8)
             bottomPanel
@@ -361,9 +388,6 @@ struct GameScreen: View {
                 ActionBar(legal: legal, bigBlind: table.bigBlind, isSending: game.sendingAction) { action, amount in
                     game.act(action, amount: amount)
                 }
-            } else if let toAct = table.toAct {
-                Text("Waiting for \(table.name(of: toAct.seat))…")
-                    .foregroundStyle(.secondary)
             }
         }
     }

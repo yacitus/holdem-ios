@@ -35,6 +35,9 @@ enum TablePreview {
         /// The flop; then, after the table opens, the bots fold one by one, to
         /// show their cards being thrown in.
         case fold
+        /// Pre-flop: the user and a bot all-in, the others folded, and their
+        /// cards turned face up before the rest of the board is dealt.
+        case allin
         /// Pre-flop with the blinds about to double; then the countdown runs
         /// out, the hand ends, and the next one starts with the blinds
         /// flashing at 20/40.
@@ -106,6 +109,14 @@ enum TablePreview {
                 // A timed-out fold, to show its red label.
                 acted(others[1], "fold", bet: 0, stack: 1000, pot: 90, timedOut: true),
                 #"{"type":"action.required","seq":100,"data":{"seat":2,"actionId":"act_1_2","deadline":"\#(deadlineText)","timeoutAction":"fold","legalActions":{"toCall":60,"actions":[{"action":"fold"},{"action":"call","amount":60},{"action":"raise","min":100,"max":1000},{"action":"all_in","amount":1000}]}}}"#,
+            ]
+        case .allin:
+            events += [
+                acted(others[0], "all_in", bet: 1000, stack: 0, pot: 1030),
+                acted(others[1], "fold", bet: 0, stack: 1000, pot: 1030),
+                acted(2, "all_in", bet: 1000, stack: 0, pot: 2030),
+                acted(others[2], "fold", bet: 0, stack: 990, pot: 2030),
+                #"{"type":"hands.revealed","seq":100,"data":{"reason":"all_in","hands":[{"seat":\#(others[0]),"holeCards":["Jc","Js"],"bestHand":{"description":"Pair of Jacks"}},{"seat":2,"holeCards":["As","Kd"],"bestHand":{"description":"High Card, Ace"}}]}}"#,
             ]
         case .folded:
             events += [
@@ -280,6 +291,7 @@ struct TablePreviewScreen: View {
                     }
                     .padding(.horizontal)
                     .padding(.vertical, 6)
+                    WaitingLine(table: table, isShown: table.dealCount <= shownDeal)
                     TableView(table: table, shownDeal: $shownDeal)
                         .padding(.horizontal, 8)
                     // A VStack, not a Group: it keeps its height even when empty, as
@@ -291,8 +303,6 @@ struct TablePreviewScreen: View {
                             EmptyView()
                         } else if table.isYourTurn, let legal = table.legalActions {
                             ActionBar(legal: legal, bigBlind: table.bigBlind, isSending: false) { _, _ in }
-                        } else if let toAct = table.toAct {
-                            Text("Waiting for \(table.name(of: toAct.seat))…").foregroundStyle(.secondary)
                         }
                     }
                     .padding()
@@ -341,5 +351,6 @@ struct TablePreviewScreen: View {
 #Preview("Blinds double") { TablePreviewScreen(table: TablePreview.table(.blinds), followUps: TablePreview.followUps(.blinds)) }
 #Preview("Deal") { TablePreviewScreen(table: TablePreview.table(.deal), followUps: TablePreview.followUps(.deal)) }
 #Preview("Opening a game") { TablePreviewScreen(table: TablePreview.table(.opening), followUps: TablePreview.followUps(.opening)) }
+#Preview("All in") { TablePreviewScreen(table: TablePreview.table(.allin)) }
 #Preview("Button on your seat") { TablePreviewScreen(table: TablePreview.table(.preflop, button: 2)) }
 #endif

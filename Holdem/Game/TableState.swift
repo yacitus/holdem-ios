@@ -86,6 +86,10 @@ nonisolated struct TableState: Sendable, Equatable {
     /// (from `hand.ended`): the progress bar fills in between.
     var resultShownAt: Date?
     var nextHandStartsAt: Date?
+    /// Everyone left, or all but one, is all-in, and their cards have been
+    /// turned face up (`hands.revealed` with reason `all_in`). Until the
+    /// hand ends.
+    var isAllIn = false
     var standings: [Standing]?
     /// The last game event's `seq`.
     var lastSeq = 0
@@ -289,7 +293,9 @@ nonisolated struct TableState: Sendable, Equatable {
             }
             pot = max(0, pot - event.amount)
         case "hands.revealed":
-            for shown in try decode(HandsRevealedEvent.self).hands {
+            let event = try decode(HandsRevealedEvent.self)
+            if event.reason == "all_in" { isAllIn = true }
+            for shown in event.hands {
                 update(shown.seat) {
                     $0.revealed = shown.holeCards
                     $0.bestHand = shown.bestHand?.description
@@ -298,6 +304,7 @@ nonisolated struct TableState: Sendable, Equatable {
         case "pot.awarded":
             potAwarded(try decode(PotAwardedEvent.self))
         case "hand.ended":
+            isAllIn = false
             toAct = nil
             legalActions = nil
             nextHandStartsAt = try decode(HandEndedEvent.self).nextHandStartsAt
