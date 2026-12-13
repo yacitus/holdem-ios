@@ -134,32 +134,72 @@ struct ChipStacks: View {
 
     var body: some View {
         let stacks = stride(from: 0, to: discs, by: Self.discsPerStack).map { min(Self.discsPerStack, discs - $0) }
-        HStack(alignment: .bottom, spacing: -4) {
+        HStack(alignment: .bottom, spacing: 2) {
             ForEach(Array(stacks.enumerated()), id: \.offset) { index, height in
-                VStack(spacing: -6) {
-                    ForEach(0..<height, id: \.self) { _ in
-                        ChipDisc(color: Self.colors[index % Self.colors.count])
-                    }
-                }
-                .transition(.scale(scale: 0.5, anchor: .bottom).combined(with: .opacity))
+                ChipColumn(count: height, color: Self.colors[index % Self.colors.count])
+                    .transition(.scale(scale: 0.5, anchor: .bottom).combined(with: .opacity))
             }
         }
         // Room for a full stack, so the layout doesn't jump as it grows.
-        .frame(minHeight: CGFloat(Self.discsPerStack) * 5 + 10, alignment: .bottom)
+        .frame(minHeight: ChipColumn.height(for: Self.discsPerStack), alignment: .bottom)
         .animation(.easeOut(duration: 0.15), value: discs)
     }
 }
 
-/// One chip seen from the side, slightly from above.
-private struct ChipDisc: View {
+/// A stack of chips standing upright, seen from the side and only a
+/// little from above: each chip's edge is a band with a slightly curved
+/// bottom, and only the top chip's face shows, as a thin oval.
+private struct ChipColumn: View {
+    let count: Int
     let color: Color
 
+    static let width: CGFloat = 22
+    /// Each chip's thickness, and how tall its face looks from this angle.
+    static let thickness: CGFloat = 4
+    static let faceHeight: CGFloat = 3
+
+    static func height(for count: Int) -> CGFloat {
+        CGFloat(count) * thickness + faceHeight
+    }
+
     var body: some View {
-        ZStack {
-            Ellipse().fill(color)
-            Ellipse().strokeBorder(Color.white, style: StrokeStyle(lineWidth: 1.5, dash: [3, 3]))
-            Ellipse().strokeBorder(Color.black.opacity(0.35), lineWidth: 0.5)
+        Canvas { context, size in
+            let w = Self.width, t = Self.thickness, e = Self.faceHeight
+            // The bottom chip's lower edge: its curve dips to the bottom.
+            let base = size.height - e / 2
+            for i in 0..<count {
+                let bottom = base - CGFloat(i) * t
+                let top = bottom - t
+                // The edge: the band between the chip's top and bottom
+                // outlines, the bottom one curving down in front.
+                var edge = Path()
+                edge.move(to: CGPoint(x: 0, y: top))
+                edge.addLine(to: CGPoint(x: 0, y: bottom))
+                edge.addQuadCurve(to: CGPoint(x: w, y: bottom), control: CGPoint(x: w / 2, y: bottom + e))
+                edge.addLine(to: CGPoint(x: w, y: top))
+                edge.closeSubpath()
+                context.fill(edge, with: .color(color))
+                // The white stripes around the edge.
+                for x in [w * 0.15, w * 0.5, w * 0.85] {
+                    let dip = e / 2 * (1 - pow((x - w / 2) / (w / 2), 2))
+                    let stripe = CGRect(x: x - 1.25, y: top + 0.8 + dip, width: 2.5, height: t - 1.6)
+                    context.fill(Path(stripe), with: .color(.white.opacity(0.9)))
+                }
+                // A thin dark line between chips.
+                var seam = Path()
+                seam.move(to: CGPoint(x: 0, y: bottom))
+                seam.addQuadCurve(to: CGPoint(x: w, y: bottom), control: CGPoint(x: w / 2, y: bottom + e))
+                context.stroke(seam, with: .color(.black.opacity(0.35)), lineWidth: 0.5)
+            }
+            // The top chip's face, barely seen.
+            if count > 0 {
+                let top = base - CGFloat(count) * t
+                let face = Path(ellipseIn: CGRect(x: 0, y: top - e / 2, width: w, height: e))
+                context.fill(face, with: .color(color))
+                context.fill(face, with: .color(.white.opacity(0.25)))
+                context.stroke(face, with: .color(.black.opacity(0.35)), lineWidth: 0.5)
+            }
         }
-        .frame(width: 30, height: 11)
+        .frame(width: Self.width, height: Self.height(for: count))
     }
 }
