@@ -1,3 +1,4 @@
+import AuthenticationServices
 import SwiftUI
 
 /// Register (spec §3.1, API §4.2).
@@ -40,6 +41,7 @@ struct RegisterView: View {
                     Task { await register() }
                 }
             }
+            AppleSignInSection(buttonType: .signUp)
         }
         .navigationTitle("Create an account")
         .appBackground()

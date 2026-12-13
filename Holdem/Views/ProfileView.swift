@@ -1,7 +1,8 @@
 import PhotosUI
 import SwiftUI
 
-/// The signed-in user's account: avatar, username, and logging out (API §5).
+/// The signed-in user's account: avatar, username, logging out, and
+/// deleting the account (API §5).
 struct ProfileView: View {
     @Environment(AppModel.self) private var model
 
@@ -13,6 +14,8 @@ struct ProfileView: View {
     @State private var photoToCrop: PhotoToCrop?
     @State private var changingUsername = false
     @State private var logoutRunner = RequestRunner()
+    @State private var deleteRunner = RequestRunner()
+    @State private var confirmingDelete = false
 
     var body: some View {
         List {
@@ -43,6 +46,10 @@ struct ProfileView: View {
             }
 
             Section {
+                NavigationLink("Sign-in methods") { SignInMethodsView() }
+            }
+
+            Section {
                 ActionButton(title: "Log out", role: .destructive, isRunning: logoutRunner.isRunning) {
                     Task { await logOut(allSessions: false) }
                 }
@@ -53,11 +60,30 @@ struct ProfileView: View {
                     ErrorBanner(error: error)
                 }
             }
+
+            Section {
+                ActionButton(title: "Delete account", role: .destructive, isRunning: deleteRunner.isRunning) {
+                    confirmingDelete = true
+                }
+                if let error = deleteRunner.error {
+                    ErrorBanner(error: error)
+                }
+            } footer: {
+                Text("Deletes your account and all your chips, including chips you bought. This can't be undone.")
+            }
         }
         .navigationTitle("Account")
         .appBackground()
         .refreshable { await load() }
         .task { await load() }
+        .confirmationDialog("Delete your account?", isPresented: $confirmingDelete, titleVisibility: .visible) {
+            Button("Delete account", role: .destructive) {
+                Task { await deleteAccount() }
+            }
+        } message: {
+            // API §5.7: the app must warn that unspent chips are forfeited.
+            Text("This can't be undone. You'll lose all your chips, including chips you bought.")
+        }
         .sheet(isPresented: $changingUsername) {
             NavigationStack { ChangeUsernameView() }
         }
@@ -112,6 +138,13 @@ struct ProfileView: View {
             }
             _ = try await model.client.uploadAvatar(jpeg, contentType: "image/jpeg")
             model.profile = try await model.client.me()
+        }
+    }
+
+    private func deleteAccount() async {
+        await deleteRunner.run {
+            try await model.client.deleteAccount()
+            model.signedOut(notice: "Your account was deleted.")
         }
     }
 

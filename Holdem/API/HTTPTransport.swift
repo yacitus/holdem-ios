@@ -5,6 +5,7 @@ nonisolated enum HTTPMethod: String, Sendable {
     case post = "POST"
     case put = "PUT"
     case patch = "PATCH"
+    case delete = "DELETE"
 }
 
 /// One API request, before headers that depend on stored state are added.
@@ -204,6 +205,7 @@ nonisolated enum Redaction {
     private static let secretFields: Set<String> = [
         "password", "newPassword", "token", "accessToken", "refreshToken",
         "attestationToken", "attestation", "assertion", "debugKey",
+        "identityToken", "authorizationCode",
     ]
 
     static func headers(_ headers: [String: String]) -> [String: String] {

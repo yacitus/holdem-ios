@@ -23,9 +23,14 @@ same script also draws the felt and wood textures for the table
 swift scripts/draw-poker-room.swift art/PokerRoomScene.jpg Holdem/Assets.xcassets
 ```
 
-- **Signed out:** log in, create an account, or reset a password.
-- **Home:** the ☰ button opens the account screen (avatar, username, logging
-  out). Below it are the username and the chips, as stacks that grow with the
+- **Signed out:** log in, create an account, or reset a password. Sign in
+  with Apple (API §4.4) logs in, or creates an account after asking for a
+  username if the Apple ID isn't linked to one yet.
+- **Home:** the ☰ button opens the account screen (avatar, username,
+  sign-in methods, logging out, deleting the account). Under sign-in
+  methods, the user can link Apple to an account, add an email and
+  password to an Apple account, or unlink either (API §5.6). Below the ☰
+  button are the username and the chips, as stacks that grow with the
   balance; changes are animated. **Test game** (in every build, TestFlight
   included) starts a game against four bots (`test-games-guide.md` in
   poker-server), played at the table over the WebSocket (API §10).
