@@ -6,9 +6,17 @@ import SwiftUI
 struct HomeView: View {
     @Environment(AppModel.self) private var model
     @State private var showingAccount = false
+    @State private var path: [Route] = []
+
+    /// The screens pushed from here. Their destinations are all declared on
+    /// the stack's root, where SwiftUI looks for them.
+    enum Route: Hashable {
+        case testGame
+        case lobby(TestGameLobby)
+    }
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $path) {
             VStack {
                 HStack {
                     Spacer()
@@ -40,9 +48,7 @@ struct HomeView: View {
                 // In every build, TestFlight included. The test games guide (§1)
                 // says to leave test games out of release builds, so take this
                 // out or put it behind a flag before an App Store release.
-                NavigationLink {
-                    StartGameView()
-                } label: {
+                NavigationLink(value: Route.testGame) {
                     Text("Test game")
                         .font(.title2.weight(.bold))
                         .foregroundStyle(.black)
@@ -55,6 +61,20 @@ struct HomeView: View {
             .padding()
             .appBackground()
             .toolbar(.hidden, for: .navigationBar)
+            .navigationDestination(for: Route.self) { route in
+                switch route {
+                case .testGame:
+                    StartGameView { path.append(.lobby($0)) }
+                case .lobby(let lobby):
+                    TestLobbyView(lobby: lobby, client: model.client) { started in
+                        path.removeAll { $0 == .lobby(lobby) }
+                        if let gameId = started.gameId {
+                            RecentTestGame.remember(seed: started.seed, gameId: gameId)
+                            model.openGame(id: gameId, yourSeat: nil, seed: started.seed)
+                        }
+                    }
+                }
+            }
         }
         .sheet(isPresented: $showingAccount) {
             NavigationStack {

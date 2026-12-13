@@ -17,9 +17,10 @@ struct StartGameView: View {
     @State private var lobbiesUnavailable = false
     /// The account isn't on staging's tester list (`403`).
     @State private var notATester = false
-    /// The lobby on screen.
-    @State private var openLobby: TestGameLobby?
-    @AppStorage("recentTestGames") private var recentData = Data()
+    /// Shows a lobby the user opened or joined (on the home screen's
+    /// navigation stack, `HomeView`).
+    let openLobby: (TestGameLobby) -> Void
+    @AppStorage(RecentTestGame.defaultsKey) private var recentData = Data()
 
     private var seed: Int? { Int(seedText.trimmingCharacters(in: .whitespaces)) }
     private var seedIsValid: Bool {
@@ -85,7 +86,7 @@ struct StartGameView: View {
                 }
             } else if !lobbiesUnavailable {
                 TestLobbiesSection(lobbies: lobbies, seed: seed, canStart: canStart,
-                                   onOpened: { openLobby = $0 }, reload: { await loadLobbies() })
+                                   onOpened: openLobby, reload: { await loadLobbies() })
             }
 
             if !recent.isEmpty {
@@ -111,21 +112,9 @@ struct StartGameView: View {
         }
         .navigationTitle("Test game")
         .appBackground()
+        // Also on coming back from a lobby: the list may have changed.
         .task { await refresh() }
         .refreshable { await refresh() }
-        .navigationDestination(item: $openLobby) { lobby in
-            TestLobbyView(lobby: lobby, client: model.client) { started in
-                openLobby = nil
-                if let gameId = started.gameId {
-                    remember(seed: started.seed, gameId: gameId)
-                    model.openGame(id: gameId, yourSeat: nil, seed: started.seed)
-                }
-            }
-        }
-        // Back from a lobby: the list may have changed.
-        .onChange(of: openLobby) { _, lobby in
-            if lobby == nil { Task { await refresh() } }
-        }
     }
 
     private var canStart: Bool {
@@ -185,17 +174,29 @@ struct StartGameView: View {
     }
 
     private func remember(seed: Int, gameId: String) {
-        var list = recent.filter { $0.gameId != gameId }
-        list.insert(RecentTestGame(seed: seed, gameId: gameId, date: .now), at: 0)
-        recentData = (try? JSONEncoder().encode(Array(list.prefix(10)))) ?? Data()
+        RecentTestGame.remember(seed: seed, gameId: gameId)
     }
 }
 
-private struct RecentTestGame: Codable, Identifiable {
+/// A test game's seed, kept because the server never shows it again.
+struct RecentTestGame: Codable, Identifiable {
     let seed: Int
     let gameId: String
     let date: Date
     var id: String { gameId }
+
+    /// Where they're kept (`StartGameView` reads it with `@AppStorage`).
+    static let defaultsKey = "recentTestGames"
+
+    /// Keeps the last ten, newest first.
+    static func remember(seed: Int, gameId: String) {
+        let defaults = UserDefaults.standard
+        let recent = defaults.data(forKey: defaultsKey)
+            .flatMap { try? JSONDecoder().decode([RecentTestGame].self, from: $0) } ?? []
+        var list = recent.filter { $0.gameId != gameId }
+        list.insert(RecentTestGame(seed: seed, gameId: gameId, date: .now), at: 0)
+        defaults.set(try? JSONEncoder().encode(Array(list.prefix(10))), forKey: defaultsKey)
+    }
 }
 
 /// Errors from `POST /v1/test-games`, explained (test games guide §7).
