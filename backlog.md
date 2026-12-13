@@ -1,1 +1,5 @@
+- make room for all five cards on the table by moving the two players at the top of the screen up and out a bit
+- improve the look of the cards:
+  - move the number or letter to the top left
+  - make the suit symbol larger
 - allow players to show cards after they're out of the hand (or after a showdown)
