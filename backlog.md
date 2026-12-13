@@ -1,2 +1,2 @@
+- animate the hole cards being dealt to start a hand
 - checkbox buttons to pre-select check or fold before your turn
-- decrease the time after a hand is over
