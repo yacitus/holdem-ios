@@ -19,7 +19,10 @@ struct ActionBar: View {
                     Text("\(Int(amount))")
                         .font(.headline.monospacedDigit())
                         .frame(minWidth: 56, alignment: .leading)
-                    Slider(value: $amount, in: Double(min)...Double(max), step: Double(Swift.max(1, bigBlind / 2)))
+                    // Half a big blind at a time, but never more than the
+                    // range: Slider traps when the step is bigger.
+                    Slider(value: $amount, in: Double(min)...Double(max),
+                           step: Double(Swift.min(Swift.max(1, bigBlind / 2), max - min)))
                 }
             }
             HStack(spacing: 8) {
