@@ -211,6 +211,24 @@ nonisolated struct TableState: Sendable, Equatable {
             yourHoleCards = hand.yourHoleCards
             toAct = hand.toAct
             legalActions = hand.toAct?.seat == yourSeat ? hand.yourLegalActions : nil
+            // The snapshot has no actions, only statuses. A folded player
+            // shows "Fold" all hand, so that much can be put back (bots often
+            // fold before the game screen opens and fetches its first
+            // snapshot). Others keep what this table already showed for the
+            // same hand, as after a reconnect, if their bet hasn't changed
+            // since.
+            let sameHand = old.handNumber == hand.handNumber
+            for index in seats.indices {
+                let previous = sameHand ? old.seat(seats[index].seat) : nil
+                if seats[index].status == "folded" {
+                    seats[index].lastAction = "Fold"
+                    seats[index].lastActionTimedOut = previous?.lastAction == "Fold" && previous?.lastActionTimedOut == true
+                } else if let previous, previous.streetBet == seats[index].streetBet,
+                          previous.status == seats[index].status {
+                    seats[index].lastAction = previous.lastAction
+                    seats[index].lastActionTimedOut = previous.lastActionTimedOut
+                }
+            }
             // Counts as the first deal, so a game screen opening on it deals
             // the cards out. (One already showing an earlier deal doesn't:
             // the count starts again lower.)

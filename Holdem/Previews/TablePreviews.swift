@@ -218,13 +218,18 @@ enum TablePreview {
             ]
         }
         if scenario == .opening {
-            let sb = (button + 1) % 5, bb = (button + 2) % 5, first = (button + 3) % 5
+            // The first to act, if a bot, has already folded (bots act fast,
+            // often before the game screen opens), and it's the next one's turn.
+            let sb = (button + 1) % 5, bb = (button + 2) % 5
+            let folder = (button + 3) % 5 == 2 ? nil : (button + 3) % 5
+            let first = folder.map { ($0 + 1) % 5 } ?? (button + 3) % 5
             let deadline = JSONCoding.formatDate(.now.addingTimeInterval(24))
             let next = JSONCoding.formatDate(.now.addingTimeInterval(90))
             let names = ["bot_00000000000a", "bot_00000000000b", "You", "bot_00000000000c", "bot_00000000000d"]
             let seats = (0..<5).map { seat in
                 let bet = seat == sb ? 10 : seat == bb ? 20 : 0
-                return #"{"seat":\#(seat),"username":"\#(names[seat])","stack":\#(1000 - bet),"status":"active","connected":\#(seat == 2),"streetBet":\#(bet),"hasCards":true}"#
+                let folded = seat == folder
+                return #"{"seat":\#(seat),"username":"\#(names[seat])","stack":\#(1000 - bet),"status":"\#(folded ? "folded" : "active")","connected":\#(seat == 2),"streetBet":\#(bet),"hasCards":\#(!folded)}"#
             }
             let legal = first == 2
                 ? #","yourLegalActions":{"toCall":20,"actions":[{"action":"fold"},{"action":"call","amount":20},{"action":"raise","min":40,"max":1000},{"action":"all_in","amount":1000}]}"#
