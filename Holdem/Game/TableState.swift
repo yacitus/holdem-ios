@@ -21,6 +21,9 @@ nonisolated struct TableSeat: Identifiable, Sendable, Equatable {
     var lastActionTimedOut = false
     /// Hole cards shown at showdown or in an all-in run-out.
     var revealed: [String]?
+    /// Hole cards the player chose to show after the hand (`cards.shown`):
+    /// one or both, in the order dealt.
+    var shownCards: [String]?
     var bestHand: String?
     /// Goes up each time the seat is paid winnings, so the view can flash
     /// the new chip count.
@@ -93,6 +96,13 @@ nonisolated struct TableState: Sendable, Equatable {
     /// turned face up (`hands.revealed` with reason `all_in`). Until the
     /// hand ends.
     var isAllIn = false
+    /// The hand is over (`hand.ended`, or a snapshot between hands) and the
+    /// next hasn't started: the window for showing cards (API §11.8).
+    var handIsOver = false
+    /// After the game ends, until when cards from its last hand can be
+    /// shown; `showWindowClosed` once that's passed.
+    var showCardsUntil: Date?
+    var showWindowClosed = false
     var standings: [Standing]?
     /// The last game event's `seq`.
     var lastSeq = 0
@@ -141,6 +151,9 @@ nonisolated struct TableState: Sendable, Equatable {
         pot = 0
     }
 
+    /// The time to show cards after the game ended has passed.
+    mutating func closeShowWindow() { showWindowClosed = true }
+
     /// Adds the winnings to the winners' chip counts (flashing them) and
     /// clears the pot. Does nothing if they've been paid already.
     mutating func awardWinnings() {
@@ -164,6 +177,17 @@ nonisolated struct TableState: Sendable, Equatable {
         return min(max(0, highest - you.streetBet), you.stack)
     }
     var hasEnded: Bool { status == "ended" }
+
+    /// The user can pick hole cards to show after the hand (API §11.8): they
+    /// were dealt in, their cards weren't revealed, and they've folded or
+    /// everyone else has. Until the next hand starts, or shortly after the
+    /// game ends.
+    var canShowCards: Bool {
+        guard let yourSeat, let you = seat(yourSeat), yourHoleCards != nil, you.revealed == nil,
+              !showWindowClosed, !(hasEnded && showCardsUntil == nil) else { return false }
+        if handIsOver { return true }
+        return you.status == "folded" || !seats.contains { $0.seat != yourSeat && $0.hasCards }
+    }
     /// The app user's seat, once they've busted or forfeited.
     var yourSeatIfOut: TableSeat? {
         yourSeat.flatMap { seat($0) }.flatMap { $0.isEliminated ? $0 : nil }
@@ -199,6 +223,14 @@ nonisolated struct TableState: Sendable, Equatable {
         }
         if state.gameTypeId == Self.testGameType { numberBots() }
         buttonSeat = state.buttonSeat
+        if state.hand == nil, let last = state.lastHand {
+            handNumber = last.handNumber
+            yourHoleCards = last.yourHoleCards
+            handIsOver = true
+            for shown in last.shownCards ?? [] {
+                update(shown.seat) { $0.shownCards = shown.cards }
+            }
+        }
         if let hand = state.hand {
             handNumber = hand.handNumber
             buttonSeat = hand.buttonSeat
@@ -336,7 +368,12 @@ nonisolated struct TableState: Sendable, Equatable {
             }
         case "pot.awarded":
             potAwarded(try decode(PotAwardedEvent.self))
+        case "cards.shown":
+            let event = try decode(CardsShownEvent.self)
+            guard event.handNumber == handNumber else { break }
+            update(event.seat) { $0.shownCards = event.cards }
         case "hand.ended":
+            handIsOver = true
             isAllIn = false
             toAct = nil
             legalActions = nil
@@ -358,7 +395,10 @@ nonisolated struct TableState: Sendable, Equatable {
                 $0.lastAction = event.reason == "forfeited" ? "Left the game" : "Out"
             }
         case "game.ended":
-            standings = try decode(GameEndedEvent.self).standings
+            let event = try decode(GameEndedEvent.self)
+            standings = event.standings
+            showCardsUntil = event.showCardsUntil
+            handIsOver = true
             status = "ended"
             toAct = nil
             legalActions = nil
@@ -372,6 +412,7 @@ nonisolated struct TableState: Sendable, Equatable {
         // Normally paid already, just before the hand starts.
         awardWinnings()
         winners = []
+        handIsOver = false
         resultShownAt = nil
         boardDealtAt = nil
         nextHandStartsAt = nil
@@ -395,6 +436,7 @@ nonisolated struct TableState: Sendable, Equatable {
             seat.hasCards = false
             seat.lastAction = nil
             seat.revealed = nil
+            seat.shownCards = nil
             seat.bestHand = nil
             if !seat.isEliminated { seat.status = "active" }
             seats[index] = seat

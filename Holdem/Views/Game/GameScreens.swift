@@ -306,7 +306,8 @@ struct GameScreen: View {
         VStack(spacing: 0) {
             statusBar
             WaitingLine(table: table, isShown: game.forfeitResult == nil && !isDealing)
-            TableView(table: table, shownDeal: $shownDeal)
+            TableView(table: table, shownDeal: $shownDeal,
+                      showCards: ShowCardsControl(isShowing: game.isShowing, toggle: game.toggleShowing))
                 .padding(.horizontal, 8)
             bottomPanel
                 .padding()

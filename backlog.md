@@ -1,4 +1,3 @@
-- allow players to show cards after they're out of the hand (or after a showdown)
 - improve iPad experience:
   - make avatars, text, and cards bigger
   - support landscape mode

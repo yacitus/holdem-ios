@@ -46,6 +46,13 @@ nonisolated struct ActionData: Encodable, Sendable {
     let amount: Int?
 }
 
+/// Shows some of the player's hole cards after a hand (API §11.8).
+nonisolated struct ShowCardsData: Encodable, Sendable {
+    let gameId: String
+    let handNumber: Int
+    let cards: [String]
+}
+
 nonisolated struct GameIdData: Encodable, Sendable {
     let gameId: String
 }
@@ -95,6 +102,12 @@ nonisolated struct GameStateDTO: Decodable, Sendable {
         let yourLegalActions: LegalActions?
     }
 
+    struct LastHand: Decodable, Sendable {
+        let handNumber: Int
+        let yourHoleCards: [String]?
+        let shownCards: [CardsShownEvent.Shown]?
+    }
+
     let gameId: String
     let gameTypeId: String?
     let status: String
@@ -103,6 +116,9 @@ nonisolated struct GameStateDTO: Decodable, Sendable {
     let seats: [Seat]
     let yourSeat: Int?
     let hand: Hand?
+    /// Between hands (and after the game ends): the hand just played, for
+    /// showing cards after it (API §11.8).
+    let lastHand: LastHand?
     let standings: [Standing]?
     /// Only in `game.started`: the first hand's button.
     let buttonSeat: Int?
@@ -252,6 +268,21 @@ nonisolated struct PlayerEliminatedEvent: Decodable, Sendable {
 
 nonisolated struct GameEndedEvent: Decodable, Sendable {
     let standings: [Standing]
+    /// Until when players can show their cards from the last hand.
+    let showCardsUntil: Date?
+}
+
+/// A player showed cards after the hand (API §11.8). `cards` is all they've
+/// shown from it so far, in the order dealt.
+nonisolated struct CardsShownEvent: Decodable, Sendable {
+    struct Shown: Decodable, Sendable {
+        let seat: Int
+        let cards: [String]
+    }
+
+    let handNumber: Int
+    let seat: Int
+    let cards: [String]
 }
 
 nonisolated struct ForfeitAck: Decodable, Sendable {

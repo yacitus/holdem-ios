@@ -25,6 +25,10 @@ enum TablePreview {
         /// A showdown where two players split the pot, so two results show
         /// and the board sits at its highest.
         case split
+        /// Everyone else folded to the user's raise: the hand is over, a bot
+        /// has shown one of its cards, and the user has picked their left
+        /// card to show (the buttons beside their cards).
+        case shown
         /// The user has been eliminated while the game goes on.
         case out
         /// Two players left: the button (`-button`) also posts the small
@@ -176,6 +180,18 @@ enum TablePreview {
                 #"{"type":"pot.awarded","seq":104,"data":{"pots":[{"potIndex":0,"amount":150,"winners":[{"seat":2,"amount":75},{"seat":\#(others[0]),"amount":75}],"winningHand":"straight"}],"stacks":{"2":1015,"\#(others[0])":1015}}}"#,
                 #"{"type":"hand.ended","seq":105,"data":{"handNumber":1}}"#,
             ]
+        case .shown:
+            events += [
+                acted(2, "raise", bet: 60, stack: 940, pot: 90),
+                acted(others[0], "fold", bet: 0, stack: 1000, pot: 90),
+                acted(others[1], "fold", bet: 0, stack: 1000, pot: 90),
+                acted(others[2], "fold", bet: 0, stack: 1000, pot: 90),
+                // The big blind, the one seat not in `others`.
+                acted((button + 2) % 5, "fold", bet: 20, stack: 980, pot: 90),
+                #"{"type":"pot.awarded","seq":100,"data":{"pots":[{"potIndex":0,"amount":90,"winners":[{"seat":2,"amount":90}]}],"stacks":{"2":1030}}}"#,
+                #"{"type":"hand.ended","seq":101,"data":{"handNumber":1}}"#,
+                #"{"type":"cards.shown","seq":102,"data":{"handNumber":1,"seat":\#(others[1]),"cards":["Qh"]}}"#,
+            ]
         case .out:
             // The user busts at the end of hand 1, and hand 2 is dealt without them.
             // The next seat clockwise that's still playing (not the user's, seat 2).
@@ -288,6 +304,8 @@ enum TablePreview {
 struct TablePreviewScreen: View {
     @State private var table: TableState
     @State private var preselection: GameSession.Preselection?
+    /// The user's cards picked to show after the hand.
+    @State private var showing: Set<String>
     /// Applied a little apart once the screen appears (`TablePreview.followUps`).
     private let followUps: [String]
     /// As on the game screen (`TableView.shownDeal`).
@@ -295,6 +313,7 @@ struct TablePreviewScreen: View {
     init(table: TableState, followUps: [String] = []) {
         _table = State(initialValue: table)
         _shownDeal = State(initialValue: table.dealCount)
+        _showing = State(initialValue: table.canShowCards ? Set(table.yourHoleCards?.prefix(1) ?? []) : [])
         self.followUps = followUps
     }
 
@@ -313,7 +332,11 @@ struct TablePreviewScreen: View {
                     .padding(.horizontal)
                     .padding(.vertical, 6)
                     WaitingLine(table: table, isShown: table.dealCount <= shownDeal)
-                    TableView(table: table, shownDeal: $shownDeal)
+                    TableView(table: table, shownDeal: $shownDeal,
+                              showCards: ShowCardsControl(isShowing: { showing.contains($0) },
+                                                          toggle: { card in
+                                                              if showing.contains(card) { showing.remove(card) } else { showing.insert(card) }
+                                                          }))
                         .padding(.horizontal, 8)
                     // A VStack, not a Group: it keeps its height even when empty, as
                     // the Game tab's does.

@@ -42,6 +42,14 @@ final class GameSession {
         /// Calling exactly this much: a raise after it was picked unpicks it.
         case call(Int)
     }
+    /// The hole cards the user has picked to show after the hand (API §11.8),
+    /// with the buttons beside their cards. Picked during the hand, they're
+    /// sent when it ends; picked after, right away. Until the next hand.
+    private(set) var cardsToShow: Set<String> = []
+    /// Those already sent: shown to the table, so they can't be unpicked.
+    private(set) var cardsSentToShow: Set<String> = []
+    private var showWindowTask: Task<Void, Never>?
+
     /// Set once the user has forfeited, with what the server said.
     private(set) var forfeitResult: ForfeitAck?
 
@@ -268,6 +276,7 @@ final class GameSession {
             tapForEvent(type, previousTurn: previousTurn)
             if type == "action.required" || type == "player.acted" { sendingAction = false }
             updatePreselection(after: type)
+            updateCardsToShow(after: type)
             // An error about an earlier action (e.g. "That turn is over.") only
             // matters until the user's next turn or the end of the hand.
             if type == "hand.ended" || (type == "action.required" && table.isYourTurn) {
@@ -313,6 +322,58 @@ final class GameSession {
         case .call(let amount) where amount != toCall: preselection = nil
         default: break
         }
+    }
+
+    /// Starts each hand with no cards picked to show, and sends those picked
+    /// during a hand once it's over.
+    private func updateCardsToShow(after type: String) {
+        switch type {
+        case "hand.started", "game.started", "game.snapshot":
+            if type == "hand.started" || !table.handIsOver {
+                cardsToShow = []
+                cardsSentToShow = []
+            }
+        case "hand.ended", "game.ended":
+            sendCardsToShow()
+            if type == "game.ended", let until = table.showCardsUntil {
+                showWindowTask?.cancel()
+                showWindowTask = Task { [weak self] in
+                    try? await Task.sleep(for: .seconds(max(0, until.timeIntervalSinceNow)))
+                    guard !Task.isCancelled else { return }
+                    self?.table.closeShowWindow()
+                }
+            }
+        default:
+            break
+        }
+    }
+
+    /// Picks a hole card to show after the hand, or unpicks it if it hasn't
+    /// been shown yet.
+    func toggleShowing(_ card: String) {
+        guard table.canShowCards, !cardsSentToShow.contains(card),
+              table.yourSeat.flatMap({ table.seat($0)?.shownCards })?.contains(card) != true else { return }
+        if cardsToShow.contains(card) {
+            cardsToShow.remove(card)
+        } else {
+            cardsToShow.insert(card)
+            if table.handIsOver { sendCardsToShow() }
+        }
+    }
+
+    /// Whether a hole card is picked to show, or already shown.
+    func isShowing(_ card: String) -> Bool {
+        cardsToShow.contains(card)
+            || table.yourSeat.flatMap({ table.seat($0)?.shownCards })?.contains(card) == true
+    }
+
+    private func sendCardsToShow() {
+        guard table.canShowCards, let hand = table.handNumber, let own = table.yourHoleCards else { return }
+        // In the order dealt.
+        let cards = own.filter { cardsToShow.contains($0) && !cardsSentToShow.contains($0) }
+        guard !cards.isEmpty else { return }
+        cardsSentToShow.formUnion(cards)
+        send("show_cards", ShowCardsData(gameId: gameId, handNumber: hand, cards: cards))
     }
 
     /// Taps for the start (three) and end (five) of each hand while the user
@@ -400,6 +461,8 @@ final class GameSession {
         if type == "action" { sendingAction = false }
         if type == "resync" { resyncInFlight = false }
         let code = envelope.error?.code ?? "error"
+        // Too late to show cards (the next hand started): nothing to tell.
+        if type == "show_cards", code == "show_window_closed" { return }
         actionError = envelope.error?.message ?? code
         // The table may be out of date (e.g. `stale_action`): resync.
         if ["stale_action", "not_your_turn"].contains(code), !resyncInFlight {

@@ -13,6 +13,9 @@ struct TableView: View {
     /// it should start at the table's `dealCount`, so cards already dealt
     /// when the table appears aren't dealt again.
     @Binding var shownDeal: Int
+    /// The buttons beside the user's cards for showing them after the hand
+    /// (API §11.8), when they can; nil leaves them out.
+    var showCards: ShowCardsControl?
     /// The deal being animated, so cards from an earlier one don't count.
     @State private var activeDeal = 0
     /// The cards that have reached each seat during the deal.
@@ -64,7 +67,8 @@ struct TableView: View {
                     SeatView(seat: seat, table: table,
                              dealtCards: isDealing ? landed[seat.seat] ?? 0 : nil,
                              yourCardsFaceUp: yourCardsFaceUp,
-                             showsTurn: !isDealing)
+                             showsTurn: !isDealing,
+                             showCards: isYou && table.canShowCards ? showCards : nil)
                         .position(x: spots.seat.x,
                                   y: spots.seat.y - SeatView.avatarSize(isYou: isYou) / 2 + SeatView.height(isYou: isYou) / 2)
 
@@ -554,6 +558,8 @@ private struct SeatView: View {
     var yourCardsFaceUp = true
     /// False while the hole cards are being dealt, to hold back the turn timer.
     var showsTurn = true
+    /// The user's buttons for showing their cards, beside them.
+    var showCards: ShowCardsControl?
 
     /// The app user's avatar and cards are a little bigger than everyone else's.
     static func avatarSize(isYou: Bool) -> CGFloat { isYou ? 66 : 52 }
@@ -674,6 +680,9 @@ private struct SeatView: View {
             own
         } else if let revealed = seat.revealed {
             revealed
+        } else if let shownCards = seat.shownCards {
+            // Shown after the hand: one or both, the other face down.
+            shownCards.count >= 2 ? shownCards : shownCards + [nil]
         } else if seat.hasCards {
             [nil, nil]
         } else {
@@ -697,8 +706,21 @@ private struct SeatView: View {
                     .opacity(index < (dealtCards ?? 2) ? 1 : 0)
                 }
             }
-            // Dimmed once folded, like the avatar.
-            .opacity(seat.status == "folded" ? 0.6 : 1)
+            // Dimmed once folded, like the avatar, unless shown since.
+            .opacity(seat.status == "folded" && (isYou || seat.shownCards == nil) ? 0.6 : 1)
+            .overlay {
+                if let showCards, let own = table.yourHoleCards, own.count == 2 {
+                    // A button out to each side: the left one shows the left
+                    // card, the right one the right card.
+                    HStack {
+                        ShowCardButton(card: own[0], isLeft: true, control: showCards)
+                        Spacer()
+                        ShowCardButton(card: own[1], isLeft: false, control: showCards)
+                    }
+                    .frame(width: 2 * cardWidth - Self.cardSpacingOverlap + 2 * (ShowCardButton.size + 8))
+                    .transition(.opacity)
+                }
+            }
         }
     }
 
@@ -714,6 +736,43 @@ private struct SeatView: View {
         case 3: "3rd"
         default: "\(place)th"
         }
+    }
+}
+
+/// What the buttons for showing the user's cards after the hand need: whether
+/// each card is picked (or shown), and how to pick or unpick it.
+struct ShowCardsControl {
+    let isShowing: (String) -> Bool
+    let toggle: (String) -> Void
+}
+
+/// A small round button beside one of the user's cards: an eye, to turn the
+/// card face up for the table after the hand. Filled in yellow while it's on.
+private struct ShowCardButton: View {
+    let card: String
+    let isLeft: Bool
+    let control: ShowCardsControl
+
+    static let size: CGFloat = 30
+
+    var body: some View {
+        let on = control.isShowing(card)
+        Button {
+            control.toggle(card)
+        } label: {
+            Image(systemName: on ? "eye.fill" : "eye")
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(on ? Color.black : Color.white)
+                .frame(width: Self.size, height: Self.size)
+                .background(Circle().fill(on ? Color.yellow : Color.black.opacity(0.55)))
+                .overlay(Circle().strokeBorder(on ? Color.yellow : Color.white.opacity(0.8), lineWidth: 1.5))
+                .shadow(color: .black.opacity(0.3), radius: 2, y: 1)
+        }
+        .buttonStyle(.plain)
+        .animation(.easeOut(duration: 0.15), value: on)
+        .accessibilityLabel(isLeft ? "Show left card" : "Show right card")
+        .accessibilityValue(on ? "On" : "Off")
+        .accessibilityHint("Shows this card to the table after the hand")
     }
 }
 
