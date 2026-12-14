@@ -48,9 +48,13 @@ struct TableView: View {
             ZStack {
                 PerspectiveTable(geometry: table3D, size: size)
 
+                // The board stays put, just below the middle, whatever's
+                // above it (the pot) or below it (the results): they grow
+                // away from it rather than pushing it toward the far seats.
                 CenterView(table: table)
-                    .frame(width: size.width * 0.85)
-                    .position(center)
+                    .frame(width: size.width * 0.85, height: 0,
+                           alignment: Alignment(horizontal: .center, vertical: .boardRow))
+                    .position(x: center.x, y: center.y + CenterView.boardDrop)
 
                 ForEach(table.seats) { seat in
                     let spots = self.spots(for: seat.seat, table3D: table3D, width: size.width)
@@ -163,10 +167,10 @@ struct TableView: View {
     /// middle clear for all five board cards. (Seats are kept clear of the
     /// screen's edges, past which the table runs; the far ones get closer,
     /// since the frame is wider than what's drawn in it.)
-    private static let seatAngles: [Double] = [270, 205, 160, 20, 335]
+    private static let seatAngles: [Double] = [270, 205, 152, 28, 335]
 
     /// How far the far seats sit outward from the rim, in points.
-    private let farSeatNudge: CGFloat = 16
+    private let farSeatNudge: CGFloat = 22
 
     /// Where a seat's things go on the table.
     struct Spots {
@@ -242,9 +246,22 @@ struct TableView: View {
     }
 }
 
+extension VerticalAlignment {
+    /// The middle of the board's row of cards.
+    fileprivate enum BoardRow: AlignmentID {
+        static func defaultValue(in context: ViewDimensions) -> CGFloat { context[VerticalAlignment.center] }
+    }
+    fileprivate static let boardRow = VerticalAlignment(BoardRow.self)
+}
+
 /// The pot, the board, and the result of the last hand.
 private struct CenterView: View {
     let table: TableState
+
+    /// How far below the table's board center the board's row sits: where it
+    /// would be centered with the pot above it and nothing below, less a
+    /// little to leave room for two results below it (a split pot).
+    static let boardDrop: CGFloat = 8
 
     var body: some View {
         VStack(spacing: 8) {
@@ -269,6 +286,7 @@ private struct CenterView: View {
                 }
             }
             .frame(minHeight: 56)
+            .alignmentGuide(.boardRow) { $0[VerticalAlignment.center] }
             .animation(.easeOut(duration: 0.25), value: table.board)
             if !table.winners.isEmpty {
                 VStack(spacing: 6) {

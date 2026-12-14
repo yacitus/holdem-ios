@@ -22,6 +22,9 @@ enum TablePreview {
         case river
         /// A showdown: the board, revealed cards, and the result.
         case showdown
+        /// A showdown where two players split the pot, so two results show
+        /// and the board sits at its highest.
+        case split
         /// The user has been eliminated while the game goes on.
         case out
         /// Two players left: the button (`-button`) also posts the small
@@ -159,6 +162,18 @@ enum TablePreview {
                 #"{"type":"street.dealt","seq":102,"data":{"street":"river","cards":["Th"],"board":["Jh","7c","2d","Qs","Th"]}}"#,
                 #"{"type":"hands.revealed","seq":103,"data":{"reason":"showdown","hands":[{"seat":\#(others[0]),"holeCards":["Jc","Js"],"bestHand":{"rank":"three_of_a_kind","description":"Three of a Kind, Jacks"}},{"seat":2,"holeCards":["As","Kd"],"bestHand":{"rank":"straight","description":"Straight, Ace High"}}]}}"#,
                 #"{"type":"pot.awarded","seq":104,"data":{"pots":[{"potIndex":0,"amount":150,"winners":[{"seat":2,"amount":150}],"winningHand":"straight"}],"stacks":{"2":1090}}}"#,
+                #"{"type":"hand.ended","seq":105,"data":{"handNumber":1}}"#,
+            ]
+        case .split:
+            events += [
+                acted(others[0], "raise", bet: 60, stack: 940, pot: 90),
+                acted(others[1], "fold", bet: 0, stack: 1000, pot: 90),
+                acted(2, "call", bet: 60, stack: 940, pot: 150),
+                #"{"type":"street.dealt","seq":100,"data":{"street":"flop","cards":["Jh","7c","2d"],"board":["Jh","7c","2d"]}}"#,
+                #"{"type":"street.dealt","seq":101,"data":{"street":"turn","cards":["Qs"],"board":["Jh","7c","2d","Qs"]}}"#,
+                #"{"type":"street.dealt","seq":102,"data":{"street":"river","cards":["Th"],"board":["Jh","7c","2d","Qs","Th"]}}"#,
+                #"{"type":"hands.revealed","seq":103,"data":{"reason":"showdown","hands":[{"seat":\#(others[0]),"holeCards":["Ac","Kh"],"bestHand":{"rank":"straight","description":"Straight, Ace High"}},{"seat":2,"holeCards":["As","Kd"],"bestHand":{"rank":"straight","description":"Straight, Ace High"}}]}}"#,
+                #"{"type":"pot.awarded","seq":104,"data":{"pots":[{"potIndex":0,"amount":150,"winners":[{"seat":2,"amount":75},{"seat":\#(others[0]),"amount":75}],"winningHand":"straight"}],"stacks":{"2":1015,"\#(others[0])":1015}}}"#,
                 #"{"type":"hand.ended","seq":105,"data":{"handNumber":1}}"#,
             ]
         case .out:
