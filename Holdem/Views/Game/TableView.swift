@@ -326,7 +326,7 @@ struct DealtCardView: View {
     }
 
     var body: some View {
-        CardView(card: faceUp ? card : nil, width: width)
+        CardView(card: faceUp ? card : nil, width: width, centersSuit: true)
             .rotation3DEffect(.degrees(angle), axis: (x: 0, y: 1, z: 0), perspective: 0.4)
             .task {
                 guard let flipDelay, !faceUp else { return }
@@ -417,20 +417,22 @@ private struct FlipCardView: View {
     let card: String?
     let faceUp: Bool
     let width: CGFloat
+    var centersSuit = false
     @State private var showingFace: Bool
     @State private var angle: Double = 0
 
     static let flipDuration: TimeInterval = 0.36
 
-    init(card: String?, faceUp: Bool, width: CGFloat) {
+    init(card: String?, faceUp: Bool, width: CGFloat, centersSuit: Bool = false) {
         self.card = card
         self.faceUp = faceUp
         self.width = width
+        self.centersSuit = centersSuit
         _showingFace = State(initialValue: faceUp)
     }
 
     var body: some View {
-        CardView(card: showingFace ? card : nil, width: width)
+        CardView(card: showingFace ? card : nil, width: width, centersSuit: centersSuit)
             .rotation3DEffect(.degrees(angle), axis: (x: 0, y: 1, z: 0), perspective: 0.4)
             .onChange(of: faceUp) { _, up in
                 guard up else {
@@ -664,9 +666,12 @@ private struct SeatView: View {
                 ForEach(Array(shown.enumerated()), id: \.offset) { index, card in
                     Group {
                         if isYou, table.yourHoleCards != nil {
-                            FlipCardView(card: card, faceUp: yourCardsFaceUp, width: cardWidth)
+                            // The right-hand card's suit goes in the middle,
+                            // since nothing covers that card.
+                            FlipCardView(card: card, faceUp: yourCardsFaceUp, width: cardWidth,
+                                         centersSuit: index == 1)
                         } else {
-                            CardView(card: card, width: cardWidth)
+                            CardView(card: card, width: cardWidth, centersSuit: isYou && index == 1)
                         }
                     }
                     .rotationEffect(.degrees(index == 0 ? -6 : 6))

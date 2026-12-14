@@ -5,6 +5,10 @@ struct CardView: View {
     /// `nil` draws the card face down.
     let card: String?
     var width: CGFloat = 36
+    /// Puts the suit in the middle of the card, for cards whose left side
+    /// is never covered (the board's, and the user's right-hand card),
+    /// rather than under the rank on the left.
+    var centersSuit = false
 
     private var height: CGFloat { Self.height(forWidth: width) }
 
@@ -17,12 +21,29 @@ struct CardView: View {
             RoundedRectangle(cornerRadius: width * 0.12)
                 .strokeBorder(card == nil ? Color.white.opacity(0.8) : Color.gray.opacity(0.5), lineWidth: 1)
             if let card, let face = Self.face(card) {
-                VStack(spacing: 0) {
-                    Text(face.rank)
-                        .font(.system(size: width * 0.45, weight: .bold, design: .rounded))
-                    Text(face.suit)
-                        .font(.system(size: width * 0.4))
+                // The rank in the top-left corner and a big suit under it,
+                // both on the left, where they still show when another card
+                // overlaps this one from the right; or the suit in the
+                // middle, for cards that nothing overlaps.
+                ZStack(alignment: .topLeading) {
+                    VStack(alignment: .leading, spacing: -width * 0.14) {
+                        Text(face.rank)
+                            .font(.system(size: width * 0.5, weight: .bold, design: .rounded))
+                            .tracking(face.rank.count > 1 ? -width * 0.06 : 0)
+                            .lineLimit(1)
+                        Text(face.suit)
+                            .font(.system(size: width * 0.8))
+                            .opacity(centersSuit ? 0 : 1)
+                    }
+                    .padding(.leading, width * 0.07)
+                    if centersSuit {
+                        Text(face.suit)
+                            .font(.system(size: width * 0.8))
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            .offset(y: width * 0.1)
+                    }
                 }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 .foregroundStyle(face.isRed ? Color.red : Color.black)
             }
         }
