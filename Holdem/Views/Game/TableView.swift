@@ -85,6 +85,21 @@ struct TableView: View {
                     }
                 }
 
+                // Cards players chose to show after the hand, spun face up
+                // from their hand onto the felt beside (or, for the app
+                // user, above) the avatar.
+                ForEach(table.seats.filter { !($0.shownCards ?? []).isEmpty }) { seat in
+                    let spots = self.spots(for: seat.seat, table3D: table3D, width: size.width)
+                    let isYou = seat.seat == table.yourSeat
+                    let spot = shownCardsSpot(spots, isYou: isYou, center: center)
+                    let hand = CGPoint(x: spots.seat.x, y: spots.seat.y + SeatView.cardsCenterOffset(isYou: isYou))
+                    // One card goes next to the avatar (or in the middle, above the user's).
+                    let alignment: Alignment = isYou ? .center : spots.seat.x < center.x ? .leading : .trailing
+                    ShownCardsView(cards: seat.shownCards ?? [], from: CGSize(width: hand.x - spot.x, height: hand.y - spot.y),
+                                   alignment: alignment)
+                        .position(spot)
+                }
+
                 // The pot's chips flying to the winners' chip counts.
                 ChipFlight(trigger: table.chipFlight, from: center,
                            targets: table.winners.map { winner in
@@ -237,6 +252,17 @@ struct TableView: View {
                      betAlignment: inward > 0 ? .leading : .trailing,
                      markers: offset(inward * 47, 26),
                      markerStep: CGSize(width: 0, height: step))
+    }
+
+    /// Where a seat's shown cards (`ShownCardsView`) lie: above the app
+    /// user's avatar; beside anyone else's, toward the middle, where their
+    /// bet goes during the hand.
+    private func shownCardsSpot(_ spots: Spots, isYou: Bool, center: CGPoint) -> CGPoint {
+        if isYou { return CGPoint(x: spots.seat.x, y: spots.seat.y - 60) }
+        let inward: CGFloat = spots.seat.x < center.x ? 1 : -1
+        // Past the avatar's edge (radius 26) with a gap, and a little up,
+        // clear of the position markers below.
+        return CGPoint(x: spots.seat.x + inward * (30 + ShownCardsView.width / 2), y: spots.seat.y - 6)
     }
 
     /// The seat's position markers, in stacking order. Heads-up, the button
@@ -680,11 +706,9 @@ private struct SeatView: View {
             own
         } else if let revealed = seat.revealed {
             revealed
-        } else if let shownCards = seat.shownCards {
-            // Shown after the hand: one or both, the other face down.
-            shownCards.count >= 2 ? shownCards : shownCards + [nil]
         } else if seat.hasCards {
-            [nil, nil]
+            // Less any shown after the hand, which lie on the felt.
+            Array(repeating: nil, count: max(0, 2 - (seat.shownCards?.count ?? 0)))
         } else {
             nil
         }
@@ -702,12 +726,13 @@ private struct SeatView: View {
                         }
                     }
                     .rotationEffect(.degrees(index == 0 ? -6 : 6))
-                    // During the deal, only the cards that have arrived.
-                    .opacity(index < (dealtCards ?? 2) ? 1 : 0)
+                    // During the deal, only the cards that have arrived; and
+                    // not the user's cards they've shown, which lie on the felt.
+                    .opacity(index < (dealtCards ?? 2) && !(isYou && card.map { seat.shownCards?.contains($0) == true } == true) ? 1 : 0)
                 }
             }
-            // Dimmed once folded, like the avatar, unless shown since.
-            .opacity(seat.status == "folded" && (isYou || seat.shownCards == nil) ? 0.6 : 1)
+            // Dimmed once folded, like the avatar.
+            .opacity(seat.status == "folded" ? 0.6 : 1)
             .overlay {
                 if let showCards, let own = table.yourHoleCards, own.count == 2 {
                     // A button out to each side: the left one shows the left
@@ -735,6 +760,70 @@ private struct SeatView: View {
         case 2: "2nd"
         case 3: "3rd"
         default: "\(place)th"
+        }
+    }
+}
+
+/// Cards a player showed after the hand, side by side on the felt. Each spins
+/// face up from the player's hand (`from`, relative to here) as it appears.
+private struct ShownCardsView: View {
+    let cards: [String]
+    let from: CGSize
+    /// Where one card sits in the room for two.
+    let alignment: Alignment
+
+    static let cardWidth: CGFloat = 28
+    static let spacing: CGFloat = 3
+    /// Two cards' width.
+    static let width: CGFloat = 2 * cardWidth + spacing
+
+    var body: some View {
+        HStack(spacing: Self.spacing) {
+            ForEach(cards, id: \.self) { card in
+                SpinningCard(card: card, from: from)
+            }
+        }
+        .frame(width: Self.width, alignment: alignment)
+    }
+}
+
+/// One shown card: it flies from the hand, spinning around once and flipping
+/// over from its back to its face as it lands.
+private struct SpinningCard: View {
+    let card: String
+    let from: CGSize
+    @State private var progress: Double = 0
+
+    static let duration: TimeInterval = 0.7
+
+    var body: some View {
+        Color.clear
+            .frame(width: ShownCardsView.cardWidth, height: CardView.height(forWidth: ShownCardsView.cardWidth))
+            .modifier(Spin(card: card, from: from, progress: progress))
+            .onAppear {
+                withAnimation(.easeOut(duration: Self.duration)) { progress = 1 }
+            }
+    }
+
+    /// Where the card is along the way: 0 in the hand, face down; 1 on the
+    /// felt, face up.
+    private struct Spin: ViewModifier, Animatable {
+        let card: String
+        let from: CGSize
+        var progress: Double
+
+        var animatableData: Double {
+            get { progress }
+            set { progress = newValue }
+        }
+
+        func body(content: Content) -> some View {
+            let rest = 1 - progress
+            // Its back until it's turned edge-on, then its face.
+            CardView(card: progress >= 0.5 ? card : nil, width: ShownCardsView.cardWidth, centersSuit: true)
+                .rotation3DEffect(.degrees(180 * rest), axis: (x: 0, y: 1, z: 0), perspective: 0.4)
+                .rotationEffect(.degrees(-360 * rest))
+                .offset(x: from.width * rest, y: from.height * rest)
         }
     }
 }

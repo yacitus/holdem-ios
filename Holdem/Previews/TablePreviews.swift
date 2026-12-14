@@ -25,9 +25,9 @@ enum TablePreview {
         /// A showdown where two players split the pot, so two results show
         /// and the board sits at its highest.
         case split
-        /// Everyone else folded to the user's raise: the hand is over, a bot
-        /// has shown one of its cards, and the user has picked their left
-        /// card to show (the buttons beside their cards).
+        /// Everyone else folded to the user's raise: the hand is over, one
+        /// bot has shown one of its cards and another both, and the user has
+        /// shown their left card (the buttons beside their cards).
         case shown
         /// The user has been eliminated while the game goes on.
         case out
@@ -191,6 +191,8 @@ enum TablePreview {
                 #"{"type":"pot.awarded","seq":100,"data":{"pots":[{"potIndex":0,"amount":90,"winners":[{"seat":2,"amount":90}]}],"stacks":{"2":1030}}}"#,
                 #"{"type":"hand.ended","seq":101,"data":{"handNumber":1}}"#,
                 #"{"type":"cards.shown","seq":102,"data":{"handNumber":1,"seat":\#(others[1]),"cards":["Qh"]}}"#,
+                #"{"type":"cards.shown","seq":103,"data":{"handNumber":1,"seat":\#(others[2]),"cards":["9c","9d"]}}"#,
+                #"{"type":"cards.shown","seq":104,"data":{"handNumber":1,"seat":2,"cards":["As"]}}"#,
             ]
         case .out:
             // The user busts at the end of hand 1, and hand 2 is dealt without them.
