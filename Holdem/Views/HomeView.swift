@@ -6,12 +6,12 @@ import SwiftUI
 /// game near the bottom.
 struct HomeView: View {
     @Environment(AppModel.self) private var model
-    @State private var showingAccount = false
     @State private var path: [Route] = []
 
     /// The screens pushed from here. Their destinations are all declared on
     /// the stack's root, where SwiftUI looks for them.
     enum Route: Hashable {
+        case account
         case testGame
         case lobby(TestGameLobby)
     }
@@ -22,9 +22,7 @@ struct HomeView: View {
                 HStack(alignment: .top) {
                     // The avatar, username, and a wide V under them all
                     // open the account screen.
-                    Button {
-                        showingAccount = true
-                    } label: {
+                    NavigationLink(value: Route.account) {
                         VStack(spacing: 4) {
                             AvatarView(url: model.profile?.avatarUrl, size: 72)
                                 .overlay(Circle().strokeBorder(Color.white.opacity(0.8), lineWidth: 2))
@@ -75,6 +73,8 @@ struct HomeView: View {
             .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(for: Route.self) { route in
                 switch route {
+                case .account:
+                    ProfileView()
                 case .testGame:
                     StartGameView { path.append(.lobby($0)) }
                 case .lobby(let lobby):
@@ -88,19 +88,9 @@ struct HomeView: View {
                 }
             }
         }
-        .sheet(isPresented: $showingAccount) {
-            NavigationStack {
-                ProfileView()
-                    .toolbar {
-                        ToolbarItem(placement: .confirmationAction) {
-                            Button("Done") { showingAccount = false }
-                        }
-                    }
-            }
-        }
         // Logging out from the account screen closes it.
         .onChange(of: model.sessionState) { _, state in
-            if state != .signedIn { showingAccount = false }
+            if state != .signedIn { path.removeAll() }
         }
     }
 }
