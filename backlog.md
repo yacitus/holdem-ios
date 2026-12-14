@@ -1,4 +1,3 @@
-- it's too easy to attempt to press the tentative action button for `Check` and accidentally press `All In` because regular action buttons replace the tentative ones just before the user touches the screen and the `All In` button in in the place of the user's tap -- what can be done to prevent that?
 - allow players to show cards after they're out of the hand (or after a showdown)
 - improve iPad experience:
   - make avatars, text, and cards bigger
