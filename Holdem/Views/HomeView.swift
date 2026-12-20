@@ -13,7 +13,7 @@ struct HomeView: View {
     enum Route: Hashable {
         case account
         case testGame
-        case lobby(TestGameLobby)
+        case lobby(LobbyKind, GameLobby)
     }
 
     var body: some View {
@@ -55,6 +55,9 @@ struct HomeView: View {
                     ChipBalanceView(chips: model.chips)
                 }
                 Spacer()
+                // Regular lobbies (staging only, for now).
+                HomeLobbies(isShowing: path.isEmpty) { path.append(.lobby(.regular, $0)) }
+                Spacer()
                 // In every build, TestFlight included. The test games guide (§1)
                 // says to leave test games out of release builds, so take this
                 // out or put it behind a flag before an App Store release.
@@ -76,12 +79,14 @@ struct HomeView: View {
                 case .account:
                     ProfileView()
                 case .testGame:
-                    StartGameView { path.append(.lobby($0)) }
-                case .lobby(let lobby):
-                    TestLobbyView(lobby: lobby, client: model.client) { started in
-                        path.removeAll { $0 == .lobby(lobby) }
+                    StartGameView { path.append(.lobby(.test, $0)) }
+                case .lobby(let kind, let lobby):
+                    LobbyView(kind: kind, lobby: lobby, client: model.client) { started in
+                        path.removeAll { $0 == .lobby(kind, lobby) }
                         if let gameId = started.gameId {
-                            RecentTestGame.remember(seed: started.seed, gameId: gameId)
+                            if let seed = started.seed {
+                                RecentTestGame.remember(seed: seed, gameId: gameId)
+                            }
                             model.openGame(id: gameId, yourSeat: nil, seed: started.seed)
                         }
                     }

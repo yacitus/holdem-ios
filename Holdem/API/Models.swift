@@ -107,12 +107,27 @@ nonisolated struct TestGame: Decodable, Sendable {
     let seed: Int
 }
 
-/// A test game lobby (API §8.8, staging only): testers waiting to play each
-/// other, with bots in any empty seats.
-nonisolated struct TestGameLobby: Decodable, Sendable, Identifiable, Hashable {
+/// The two kinds of lobby: test game lobbies (API §8.8: testers only, bots
+/// fill the empty seats, a seed) and regular ones (API §8.9: anyone, 2 to 5
+/// players, no bots). They share their shape and most of their rules.
+nonisolated enum LobbyKind: String, Sendable, Hashable {
+    case test
+    case regular
+
+    /// Where its endpoints are.
+    var path: String { self == .test ? "/test-games/lobbies" : "/lobbies" }
+    /// The socket event sent to everyone in it when it changes (API §10.5).
+    var updatedEvent: String { self == .test ? "test_game_lobby.updated" : "lobby.updated" }
+    /// The error for a lobby that started, filled up, or was cancelled.
+    var closedError: String { self == .test ? "test_game_lobby_closed" : "lobby_closed" }
+}
+
+/// A lobby (`TestGameLobby`, API §8.8, or `Lobby`, §8.9).
+nonisolated struct GameLobby: Decodable, Sendable, Identifiable, Hashable {
     struct Player: Decodable, Sendable, Hashable, Identifiable {
         let userId: String
         let username: String
+        let avatarUrl: String?
         let joinedAt: Date?
         var id: String { userId }
     }
@@ -121,7 +136,10 @@ nonisolated struct TestGameLobby: Decodable, Sendable, Identifiable, Hashable {
     /// `waiting`, `starting`, `started` (`gameId` is set), or `cancelled`.
     let status: String
     let hostUserId: String
-    let seed: Int
+    /// Only test lobbies have one.
+    let seed: Int?
+    /// Only regular lobbies: the fewest players the host can start with.
+    let minPlayers: Int?
     /// Everyone in the lobby, the host included, in the order they joined.
     let players: [Player]
     let playersJoined: Int
@@ -135,8 +153,8 @@ nonisolated struct TestGameLobby: Decodable, Sendable, Identifiable, Hashable {
     var host: Player? { players.first { $0.userId == hostUserId } }
 }
 
-nonisolated struct TestGameLobbyList: Decodable, Sendable {
-    let items: [TestGameLobby]
+nonisolated struct GameLobbyList: Decodable, Sendable {
+    let items: [GameLobby]
 }
 
 /// `GET /games/active`.

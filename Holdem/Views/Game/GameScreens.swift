@@ -12,14 +12,14 @@ struct StartGameView: View {
     @State private var activeRunner = RequestRunner()
     @State private var activeGame: ActiveGame?
     /// The waiting lobbies, or `nil` until loaded.
-    @State private var lobbies: [TestGameLobby]?
+    @State private var lobbies: [GameLobby]?
     /// Lobbies aren't on this server (`404`): the section is hidden.
     @State private var lobbiesUnavailable = false
     /// The account isn't on staging's tester list (`403`).
     @State private var notATester = false
     /// Shows a lobby the user opened or joined (on the home screen's
     /// navigation stack, `HomeView`).
-    let openLobby: (TestGameLobby) -> Void
+    let openLobby: (GameLobby) -> Void
     @AppStorage(RecentTestGame.defaultsKey) private var recentData = Data()
 
     private var seed: Int? { Int(seedText.trimmingCharacters(in: .whitespaces)) }
@@ -134,7 +134,7 @@ struct StartGameView: View {
 
     private func loadLobbies() async {
         do {
-            lobbies = try await model.client.testGameLobbies()
+            lobbies = try await model.client.lobbies(.test)
             lobbiesUnavailable = false
             notATester = false
         } catch APIError.server(let error) where error.code == "forbidden" {

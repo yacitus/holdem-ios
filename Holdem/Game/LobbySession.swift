@@ -1,10 +1,11 @@
 import Foundation
 import Observation
 
-/// A test game lobby the user is in (API §8.8), kept up to date over the
+/// A lobby the user is in (API §8.8, §8.9), kept up to date over the
 /// WebSocket.
 ///
-/// The server sends `test_game_lobby.updated` to everyone in a lobby when
+/// The server sends `test_game_lobby.updated` (or `lobby.updated`) to
+/// everyone in a lobby when
 /// someone joins or leaves, when it starts, and when it's cancelled. The
 /// host's app must stay connected too: a lobby whose host has had no socket
 /// for about a minute is cancelled. After each (re)connect, the lobby is
@@ -15,7 +16,8 @@ import Observation
 @MainActor
 @Observable
 final class LobbySession {
-    private(set) var lobby: TestGameLobby
+    let kind: LobbyKind
+    private(set) var lobby: GameLobby
     /// Set while the socket is down and reconnecting, or once it has given up.
     private(set) var connectionProblem: String?
 
@@ -26,7 +28,8 @@ final class LobbySession {
     private var attempt = 0
     private var closedByUs = false
 
-    init(lobby: TestGameLobby, client: APIClient) {
+    init(kind: LobbyKind, lobby: GameLobby, client: APIClient) {
+        self.kind = kind
         self.lobby = lobby
         self.client = client
     }
@@ -34,7 +37,7 @@ final class LobbySession {
     var isOpen: Bool { lobby.status == "waiting" || lobby.status == "starting" }
 
     /// Replaces the lobby with a newer copy, e.g. from a REST response.
-    func update(_ lobby: TestGameLobby) {
+    func update(_ lobby: GameLobby) {
         guard lobby.id == self.lobby.id else { return }
         self.lobby = lobby
         if !isOpen { stop() }
@@ -79,7 +82,7 @@ final class LobbySession {
 
     /// Fetches the lobby over REST.
     func refresh() async {
-        if let lobby = try? await client.testGameLobby(id: lobby.id) { update(lobby) }
+        if let lobby = try? await client.lobby(kind, id: lobby.id) { update(lobby) }
     }
 
     private func receive(on task: URLSessionWebSocketTask, attestationToken: String) async {
@@ -106,8 +109,8 @@ final class LobbySession {
         let decoder = JSONCoding.makeDecoder()
         guard let envelope = try? decoder.decode(ServerEnvelope.self, from: data) else { return }
         switch envelope.type {
-        case "test_game_lobby.updated":
-            if let lobby = try? decoder.decode(ServerPayload<TestGameLobby>.self, from: data).data {
+        case kind.updatedEvent:
+            if let lobby = try? decoder.decode(ServerPayload<GameLobby>.self, from: data).data {
                 update(lobby)
             }
         case "auth.expiring":

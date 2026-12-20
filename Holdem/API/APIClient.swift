@@ -180,46 +180,50 @@ actor APIClient {
         return try await send(endpoint).decode(TestGame.self)
     }
 
-    // MARK: - Test game lobbies (API §8.8, staging only)
+    // MARK: - Lobbies (API §8.8 for test games, §8.9 for regular ones; staging only)
 
-    /// `GET /test-games/lobbies`: the waiting lobbies, newest first.
-    func testGameLobbies() async throws -> [TestGameLobby] {
-        try await send(Endpoint(.get, "/test-games/lobbies", auth: .required)).decode(TestGameLobbyList.self).items
+    /// `GET …/lobbies`: the waiting lobbies, newest first.
+    func lobbies(_ kind: LobbyKind) async throws -> [GameLobby] {
+        try await send(Endpoint(.get, kind.path, auth: .required)).decode(GameLobbyList.self).items
     }
 
-    /// `POST /test-games/lobbies`: opens a lobby with the user as its host.
-    func openTestGameLobby(seed: Int?) async throws -> TestGameLobby {
-        let endpoint = try Endpoint(.post, "/test-games/lobbies", body: TestGameRequest(seed: seed),
-                                    auth: .required, idempotencyKey: UUID().uuidString)
-        return try await send(endpoint).decode(TestGameLobby.self)
+    /// `POST …/lobbies`: opens a lobby with the user as its host. A test
+    /// lobby takes a seed (or `nil` for a random one).
+    func openLobby(_ kind: LobbyKind, seed: Int? = nil) async throws -> GameLobby {
+        let endpoint = kind == .test
+            ? try Endpoint(.post, kind.path, body: TestGameRequest(seed: seed),
+                           auth: .required, idempotencyKey: UUID().uuidString)
+            : Endpoint(.post, kind.path, auth: .required, idempotencyKey: UUID().uuidString)
+        return try await send(endpoint).decode(GameLobby.self)
     }
 
-    /// `GET /test-games/lobbies/{id}`, in any status.
-    func testGameLobby(id: String) async throws -> TestGameLobby {
-        try await send(Endpoint(.get, "/test-games/lobbies/\(Self.pathSegment(id))", auth: .required))
-            .decode(TestGameLobby.self)
+    /// `GET …/lobbies/{id}`, in any status.
+    func lobby(_ kind: LobbyKind, id: String) async throws -> GameLobby {
+        try await send(Endpoint(.get, "\(kind.path)/\(Self.pathSegment(id))", auth: .required))
+            .decode(GameLobby.self)
     }
 
-    /// `POST /test-games/lobbies/{id}/join`. If the user is the fifth
-    /// player, the game starts and the lobby comes back `started`.
-    func joinTestGameLobby(id: String) async throws -> TestGameLobby {
-        try await send(Endpoint(.post, "/test-games/lobbies/\(Self.pathSegment(id))/join",
+    /// `POST …/lobbies/{id}/join`. If the user is the fifth player, the game
+    /// starts and the lobby comes back `started`.
+    func joinLobby(_ kind: LobbyKind, id: String) async throws -> GameLobby {
+        try await send(Endpoint(.post, "\(kind.path)/\(Self.pathSegment(id))/join",
                                 auth: .required, idempotencyKey: UUID().uuidString))
-            .decode(TestGameLobby.self)
+            .decode(GameLobby.self)
     }
 
-    /// `POST /test-games/lobbies/{id}/leave`. If the host leaves, the lobby is cancelled.
-    func leaveTestGameLobby(id: String) async throws {
-        _ = try await send(Endpoint(.post, "/test-games/lobbies/\(Self.pathSegment(id))/leave",
+    /// `POST …/lobbies/{id}/leave`. If the host leaves, the lobby is cancelled.
+    func leaveLobby(_ kind: LobbyKind, id: String) async throws {
+        _ = try await send(Endpoint(.post, "\(kind.path)/\(Self.pathSegment(id))/leave",
                                     auth: .required, idempotencyKey: UUID().uuidString))
     }
 
-    /// `POST /test-games/lobbies/{id}/start` (the host only): starts the
-    /// game now, with bots in the empty seats.
-    func startTestGameLobby(id: String) async throws -> TestGameLobby {
-        try await send(Endpoint(.post, "/test-games/lobbies/\(Self.pathSegment(id))/start",
+    /// `POST …/lobbies/{id}/start` (the host only): starts the game now. In
+    /// a test lobby bots take the empty seats; a regular one needs at least
+    /// `minPlayers` (`409 not_enough_players`).
+    func startLobby(_ kind: LobbyKind, id: String) async throws -> GameLobby {
+        try await send(Endpoint(.post, "\(kind.path)/\(Self.pathSegment(id))/start",
                                 auth: .required, idempotencyKey: UUID().uuidString))
-            .decode(TestGameLobby.self)
+            .decode(GameLobby.self)
     }
 
     /// `GET /games/active`: the game the user is seated in, or `nil` (`404 no_active_game`).

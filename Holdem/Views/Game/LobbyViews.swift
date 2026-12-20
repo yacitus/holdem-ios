@@ -1,16 +1,16 @@
 import SwiftUI
 
-// MARK: - Test game lobbies (API §8.8, test games guide §9)
+// MARK: - Lobbies (API §8.8, §8.9; test games guide §9)
 
 /// The "Play with other testers" part of the test game screen: open a lobby
 /// with the seed above it, or join one of the waiting lobbies.
 struct TestLobbiesSection: View {
     @Environment(AppModel.self) private var model
     /// The waiting lobbies, or `nil` until loaded.
-    let lobbies: [TestGameLobby]?
+    let lobbies: [GameLobby]?
     let seed: Int?
     let canStart: Bool
-    let onOpened: (TestGameLobby) -> Void
+    let onOpened: (GameLobby) -> Void
     let reload: () async -> Void
 
     @State private var openRunner = RequestRunner()
@@ -19,7 +19,7 @@ struct TestLobbiesSection: View {
 
     private var userId: String? { model.profile?.id }
     /// A waiting lobby the user is already in (after a restart, say).
-    private var yourLobby: TestGameLobby? {
+    private var yourLobby: GameLobby? {
         lobbies?.first { lobby in lobby.players.contains { $0.userId == userId } }
     }
 
@@ -78,16 +78,16 @@ struct TestLobbiesSection: View {
 
     private func open() async {
         await openRunner.run {
-            onOpened(try await model.client.openTestGameLobby(seed: seed))
+            onOpened(try await model.client.openLobby(.test, seed: seed))
         }
     }
 
-    private func join(_ lobby: TestGameLobby) async {
+    private func join(_ lobby: GameLobby) async {
         joiningId = lobby.id
         defer { joiningId = nil }
         await joinRunner.run {
             do {
-                onOpened(try await model.client.joinTestGameLobby(id: lobby.id))
+                onOpened(try await model.client.joinLobby(.test, id: lobby.id))
             } catch APIError.server(let error) where error.code == "test_game_lobby_closed" {
                 // It started or was cancelled: show the list as it is now.
                 await reload()
@@ -97,23 +97,28 @@ struct TestLobbiesSection: View {
     }
 }
 
-/// A lobby the user is in: who has joined, and (for the host) starting the
-/// game now. Goes to the table when the game starts.
-struct TestLobbyView: View {
+/// A lobby the user is in, of either kind: who has joined, and (for the
+/// host) starting the game now. Goes to the table when the game starts.
+struct LobbyView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     @State private var session: LobbySession
     @State private var startRunner = RequestRunner()
     @State private var leaveRunner = RequestRunner()
     /// Called once the game has started, with the lobby.
-    let onStarted: (TestGameLobby) -> Void
+    let onStarted: (GameLobby) -> Void
 
-    init(lobby: TestGameLobby, client: APIClient, onStarted: @escaping (TestGameLobby) -> Void) {
-        _session = State(initialValue: LobbySession(lobby: lobby, client: client))
+    init(kind: LobbyKind, lobby: GameLobby, client: APIClient, onStarted: @escaping (GameLobby) -> Void) {
+        _session = State(initialValue: LobbySession(kind: kind, lobby: lobby, client: client))
         self.onStarted = onStarted
     }
 
-    private var lobby: TestGameLobby { session.lobby }
+    private var kind: LobbyKind { session.kind }
+    private var lobby: GameLobby { session.lobby }
+    /// The host can start a regular lobby's game once this many have joined;
+    /// a test lobby's at any time (bots fill in).
+    private var minPlayers: Int { kind == .regular ? lobby.minPlayers ?? 2 : 1 }
+    private var canStartNow: Bool { lobby.status == "waiting" && lobby.playersJoined >= minPlayers }
     private var isHost: Bool { lobby.hostUserId == model.profile?.id }
     private var missing: Int { max(0, lobby.seatsTotal - lobby.playersJoined) }
 
@@ -121,7 +126,8 @@ struct TestLobbyView: View {
         Form {
             Section {
                 ForEach(lobby.players) { player in
-                    HStack {
+                    HStack(spacing: 12) {
+                        AvatarView(url: player.avatarUrl, size: 40)
                         Text(player.username)
                         Spacer()
                         if player.userId == lobby.hostUserId {
@@ -145,10 +151,11 @@ struct TestLobbyView: View {
             if session.isOpen {
                 if isHost {
                     Section {
-                        ActionButton(title: "Start now with bots", isRunning: startRunner.isRunning) {
+                        ActionButton(title: kind == .test ? "Start now with bots" : "Start the game",
+                                     isRunning: startRunner.isRunning) {
                             Task { await startNow() }
                         }
-                        .disabled(lobby.status != "waiting")
+                        .disabled(!canStartNow)
                         if let error = startRunner.error {
                             ErrorBanner(error: error)
                         }
@@ -168,11 +175,11 @@ struct TestLobbyView: View {
             } else if lobby.status == "cancelled" {
                 Section {
                     NoticeBanner(text: cancelledText, systemImage: "xmark.circle")
-                    Button("Back to test games") { dismiss() }
+                    Button(kind == .test ? "Back to test games" : "Back") { dismiss() }
                 }
             }
         }
-        .navigationTitle("Lobby · seed \(String(lobby.seed))")
+        .navigationTitle(lobby.seed.map { "Lobby · seed \(String($0))" } ?? "Game lobby")
         .navigationBarTitleDisplayMode(.inline)
         .appBackground()
         // Leaving takes a tap on Leave, so it isn't done by accident.
@@ -197,6 +204,15 @@ struct TestLobbyView: View {
             return cancelledText
         default:
             let players = "\(missing) more player\(missing == 1 ? "" : "s")"
+            if kind == .regular {
+                let needed = max(0, minPlayers - lobby.playersJoined)
+                if isHost {
+                    return needed > 0
+                        ? "Waiting for players. You can start the game once \(needed) more \(needed == 1 ? "has" : "have") joined; it starts by itself with 5."
+                        : "Start the game now, or wait: it starts by itself when \(players) join."
+                }
+                return "Waiting for the host to start, or for \(players)."
+            }
             if isHost {
                 return lobby.playersJoined == 1
                     ? "Waiting for \(missing) other players. You can also start now: bots take the empty seats."
@@ -217,15 +233,15 @@ struct TestLobbyView: View {
 
     private func startNow() async {
         await startRunner.run {
-            session.update(try await model.client.startTestGameLobby(id: lobby.id))
+            session.update(try await model.client.startLobby(kind, id: lobby.id))
         }
     }
 
     private func leave() async {
         await leaveRunner.run {
             do {
-                try await model.client.leaveTestGameLobby(id: lobby.id)
-            } catch APIError.server(let error) where ["not_found", "test_game_lobby_closed"].contains(error.code) {
+                try await model.client.leaveLobby(kind, id: lobby.id)
+            } catch APIError.server(let error) where ["not_found", kind.closedError].contains(error.code) {
                 // Already out of it; show what happened to it.
                 await session.refresh()
                 if !session.isOpen { return }
