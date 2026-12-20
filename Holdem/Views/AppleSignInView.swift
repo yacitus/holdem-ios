@@ -49,15 +49,20 @@ struct AppleIDButton: View {
     }
 }
 
-/// The Sign in with Apple section of the login and create-an-account
-/// screens (API §4.4). The same call signs in to an existing account or,
-/// after the user picks a username, creates one.
+/// The Sign in with Apple section of the login screen (API §4.4). The same
+/// call signs in to an existing account or, if the Apple ID has none, asks
+/// whether to create one and, after the user picks a username, creates it.
+///
+/// The sheet for a new account isn't presented from here: this is a section
+/// of a Form, whose rows SwiftUI rebuilds as it likes, and a sheet hung on
+/// one can vanish as soon as it appears. `onNoAccount` hands the credential
+/// to the screen (`LoginView`), which presents `NewAccountSheet`.
 struct AppleSignInSection: View {
     var buttonType: ASAuthorizationAppleIDButton.ButtonType = .signIn
+    /// After `422 username_required`: the Apple ID has no account yet.
+    let onNoAccount: (AppleCredential) -> Void
     @Environment(AppModel.self) private var model
     @State private var runner = RequestRunner()
-    /// Set after `422 username_required`: the account doesn't exist yet.
-    @State private var pending: PendingSignUp?
 
     var body: some View {
         Section {
@@ -70,16 +75,7 @@ struct AppleSignInSection: View {
                 ErrorBanner(error: error)
             }
         } footer: {
-            Text("Creates an account if this Apple ID isn't linked to one yet.")
-        }
-        .sheet(item: $pending) { item in
-            NavigationStack {
-                ChooseUsernameView(credential: item.credential) { response in
-                    pending = nil
-                    model.didAuthenticate(response)
-                }
-            }
-            .interactiveDismissDisabled()
+            Text("If this Apple ID isn't linked to an account yet, you can create one with it.")
         }
     }
 
@@ -92,15 +88,76 @@ struct AppleSignInSection: View {
                 let response = try await model.client.signInWithApple(credential)
                 model.didAuthenticate(response)
             } catch APIError.server(let error) where error.code == "username_required" {
-                pending = PendingSignUp(credential: credential)
+                onNoAccount(credential)
             }
         }
     }
 }
 
-private struct PendingSignUp: Identifiable {
+/// An Apple ID with no account yet, waiting for the user to create one.
+struct PendingSignUp: Identifiable {
     let credential: AppleCredential
     var id: String { credential.nonce }
+}
+
+/// The sheet for creating an account with an Apple ID that has none: asks
+/// first, then for the username. Present it from a whole screen, not a row.
+struct NewAccountSheet: View {
+    let credential: AppleCredential
+    /// False on the create-an-account screen, where the user has already
+    /// said they want one: straight to the username.
+    var asksFirst = true
+    let onSignedIn: (AuthResponse) -> Void
+
+    var body: some View {
+        NavigationStack {
+            NewAccountView(credential: credential, creating: !asksFirst, onSignedIn: onSignedIn)
+        }
+        .interactiveDismissDisabled()
+    }
+}
+
+/// After `422 username_required`: asks whether to create an account with
+/// this Apple ID, then, if so, for its username (`ChooseUsernameView`).
+private struct NewAccountView: View {
+    let credential: AppleCredential
+    let onSignedIn: (AuthResponse) -> Void
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var creating: Bool
+
+    init(credential: AppleCredential, creating: Bool, onSignedIn: @escaping (AuthResponse) -> Void) {
+        self.credential = credential
+        self.onSignedIn = onSignedIn
+        _creating = State(initialValue: creating)
+    }
+
+    var body: some View {
+        if creating {
+            ChooseUsernameView(credential: credential, onSignedIn: onSignedIn)
+        } else {
+            Form {
+                Section {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("No account for this Apple ID")
+                            .font(.headline)
+                        Text("This Apple ID isn't linked to a Hold 'em account yet. Would you like to create one with it?")
+                    }
+                    .padding(.vertical, 4)
+                }
+                Section {
+                    Button("Create account") { creating = true }
+                        .bold()
+                        .frame(maxWidth: .infinity)
+                    Button("Cancel", role: .cancel) { dismiss() }
+                        .frame(maxWidth: .infinity)
+                }
+            }
+            .navigationTitle("Sign in with Apple")
+            .navigationBarTitleDisplayMode(.inline)
+            .appBackground()
+        }
+    }
 }
 
 /// Picks a username for a new account after `422 username_required`, then

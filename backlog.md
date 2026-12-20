@@ -1,4 +1,3 @@
-- if a user tries to sign in with an Apple ID without creating an account associated with it first, ask them if they'd like to create an account (associated with it)
 - improve iPad experience:
   - make avatars, text, and cards bigger
   - support landscape mode

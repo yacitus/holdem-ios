@@ -8,6 +8,8 @@ struct RegisterView: View {
     @State private var password = ""
     @State private var username = ""
     @State private var runner = RequestRunner()
+    /// An Apple ID with no account yet (`AppleSignInSection`).
+    @State private var pendingSignUp: PendingSignUp?
 
     var body: some View {
         Form {
@@ -41,10 +43,17 @@ struct RegisterView: View {
                     Task { await register() }
                 }
             }
-            AppleSignInSection(buttonType: .signUp)
+            AppleSignInSection(buttonType: .signUp) { pendingSignUp = PendingSignUp(credential: $0) }
         }
         .navigationTitle("Create an account")
         .appBackground()
+        // On the Form, not on its Apple section: see `AppleSignInSection`.
+        .sheet(item: $pendingSignUp) { item in
+            NewAccountSheet(credential: item.credential, asksFirst: false) { response in
+                pendingSignUp = nil
+                model.didAuthenticate(response)
+            }
+        }
     }
 
     private func register() async {

@@ -69,6 +69,12 @@ extension AppleSignIn: ASAuthorizationControllerDelegate {
     func authorizationController(controller: ASAuthorizationController, didCompleteWithError error: Error) {
         if (error as? ASAuthorizationError)?.code == .canceled {
             finish(.failure(CancellationError()))
+        } else if (error as? ASAuthorizationError)?.code == .unknown {
+            // 1000: Apple's own step failed, most often because it couldn't
+            // reach Apple (its sheet says "Could Not Connect"), or because no
+            // Apple Account is signed in on the device.
+            finish(.failure(APIError.local(
+                "Couldn't reach Apple. Check your internet connection, and that you're signed in to your Apple Account in Settings, then try again. (Error 1000)")))
         } else {
             let code = (error as NSError).code
             finish(.failure(APIError.local("Sign in with Apple failed (\(code)): \(error.localizedDescription)")))
