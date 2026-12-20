@@ -6,6 +6,7 @@ import UIKit
 enum Haptics {
     private static let firm = UIImpactFeedbackGenerator(style: .heavy)
     private static let light = UIImpactFeedbackGenerator(style: .light)
+    private static let selectionGenerator = UISelectionFeedbackGenerator()
     /// The taps still playing, so the next ones wait for them to finish.
     private static var playing: Task<Void, Never>?
 
@@ -20,6 +21,9 @@ enum Haptics {
 
     /// A hand ends: five taps.
     static func handEnded() { tap(5) }
+
+    /// A value being picked by sliding moved to the next step: a tick.
+    static func selection() { selectionGenerator.selectionChanged() }
 
     /// Plays `count` taps in a row, after any still playing.
     private static func tap(_ count: Int, with generator: UIImpactFeedbackGenerator = firm,

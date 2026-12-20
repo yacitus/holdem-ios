@@ -7,8 +7,6 @@ struct ActionBar: View {
     let isSending: Bool
     let act: (_ action: String, _ amount: Int?) -> Void
 
-    /// The street total for a bet or raise.
-    @State private var amount: Double = 0
     /// Whether taps count yet. The bar replaces the tentative buttons (or
     /// nothing) the moment the turn comes, so a tap already on its way, meant
     /// for "Check", could land on whatever's here now, like "All-in". Taps
@@ -24,20 +22,6 @@ struct ActionBar: View {
 
     var body: some View {
         VStack(spacing: ActionLayout.rowSpacing) {
-            if let option = betOption, let min = option.min, let max = option.max, max > min {
-                HStack {
-                    Text("\(Int(amount))")
-                        .font(.headline.monospacedDigit())
-                        .frame(minWidth: 56, alignment: .leading)
-                    // Half a big blind at a time, but never more than the
-                    // range: Slider traps when the step is bigger.
-                    Slider(value: $amount, in: Double(min)...Double(max),
-                           step: Double(Swift.min(Swift.max(1, bigBlind / 2), max - min)))
-                }
-                .frame(height: ActionLayout.sliderHeight)
-            } else {
-                ActionLayout.sliderSpace
-            }
             // Each action has its own slot, empty when it can't be taken, so
             // the buttons sit where the tentative ones (`PreselectBar`) did.
             HStack(spacing: ActionLayout.spacing) {
@@ -54,9 +38,10 @@ struct ActionBar: View {
                     ActionLayout.emptySlot
                 }
                 if let option = betOption, let min = option.min {
-                    let total = Swift.max(min, Int(amount))
-                    let label = option.action == "bet" ? "Bet \(total)" : "Raise to \(total)"
-                    button(label, tint: .green) { act(option.action, total) }
+                    RaiseButton(isBet: option.action == "bet", min: min, max: option.max ?? min,
+                                step: Swift.max(1, bigBlind / 2)) { total in
+                        act(option.action, total)
+                    }
                 } else {
                     ActionLayout.emptySlot
                 }
@@ -83,8 +68,6 @@ struct ActionBar: View {
             guard !Task.isCancelled else { return }
             armed = true
         }
-        .onAppear { amount = Double(betOption?.min ?? 0) }
-        .onChange(of: legal) { _, _ in amount = Double(betOption?.min ?? 0) }
     }
 
     private func button(_ title: String, tint: Color, action: @escaping () -> Void) -> some View {
@@ -102,18 +85,147 @@ struct ActionBar: View {
     }
 }
 
+/// The Bet or Raise button. It has no amount until it's pressed and held: a
+/// vertical slider pops up above it, and sliding up picks the amount, from
+/// the smallest allowed at the bottom to the largest at the top, shown on the
+/// button. Letting go bets or raises that much; sliding back down onto the
+/// button clears the amount, and letting go there doesn't bet.
+private struct RaiseButton: View {
+    let isBet: Bool
+    let min: Int
+    let max: Int
+    /// The amounts go up in these steps (half a big blind), except the largest.
+    let step: Int
+    let act: (Int) -> Void
+
+    @Environment(\.isEnabled) private var isEnabled
+    /// Whether the finger is down, showing the slider.
+    @State private var holding = false
+    /// How far up the slider the finger is, 0 to 1; `nil` while it's on the
+    /// button (no amount).
+    @State private var fraction: Double?
+    /// For VoiceOver, which can't slide: the amount picked by swiping.
+    @State private var spokenAmount: Int?
+
+    /// The slider's length, and the gap between it and the button.
+    static let trackHeight: CGFloat = 240
+    static let gap: CGFloat = 8
+    static let trackWidth: CGFloat = 44
+
+    private var amount: Int? { fraction.map(amount(at:)) }
+
+    /// The amount at a point on the slider, rounded to the step.
+    private func amount(at fraction: Double) -> Int {
+        guard max > min else { return max }
+        if fraction >= 1 { return max }
+        let raw = Double(max - min) * fraction
+        let stepped = min + Int((raw / Double(step)).rounded()) * step
+        return Swift.min(max, Swift.max(min, stepped))
+    }
+
+    private var title: String {
+        guard let amount else { return isBet ? "Bet" : "Raise" }
+        return isBet ? "Bet \(amount)" : "Raise to \(amount)"
+    }
+
+    var body: some View {
+        Text(title)
+            .font(.subheadline.weight(.semibold).monospacedDigit())
+            .lineLimit(2)
+            .multilineTextAlignment(.center)
+            .minimumScaleFactor(0.8)
+            .foregroundStyle(.white)
+            .frame(maxWidth: .infinity)
+            .frame(height: ActionLayout.labelHeight)
+            // Sized and shaped like the other (bordered prominent) buttons.
+            .padding(.vertical, 7)
+            .background(Capsule().fill(Color.green.opacity(holding ? 0.75 : 1)))
+            .opacity(isEnabled ? 1 : 0.5)
+            .contentShape(Capsule())
+            .overlay(alignment: .top) {
+                if holding {
+                    track
+                        .offset(y: -(Self.trackHeight + Self.gap))
+                        .transition(.opacity.combined(with: .scale(scale: 0.9, anchor: .bottom)))
+                        .allowsHitTesting(false)
+                }
+            }
+            .gesture(
+                DragGesture(minimumDistance: 0, coordinateSpace: .local)
+                    .onChanged { value in
+                        guard isEnabled else { return }
+                        if !holding {
+                            withAnimation(.easeOut(duration: 0.15)) { holding = true }
+                        }
+                        // The finger's height above the button's top, past the gap.
+                        let above = -value.location.y - Self.gap
+                        let new: Double? = above > 0 ? Swift.min(1, Double(above / Self.trackHeight)) : nil
+                        let before = amount
+                        fraction = new
+                        if amount != before { Haptics.selection() }
+                    }
+                    .onEnded { _ in
+                        let picked = amount
+                        withAnimation(.easeIn(duration: 0.12)) { holding = false }
+                        fraction = nil
+                        if let picked, isEnabled { act(picked) }
+                    }
+            )
+            .accessibilityElement()
+            .accessibilityLabel(spokenAmount.map { isBet ? "Bet \($0)" : "Raise to \($0)" } ?? (isBet ? "Bet" : "Raise"))
+            .accessibilityHint("Swipe up or down to choose the amount, then double-tap.")
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAdjustableAction { direction in
+                let current = spokenAmount ?? min - step
+                switch direction {
+                case .increment: spokenAmount = Swift.min(max, Swift.max(min, current + step))
+                case .decrement: spokenAmount = current - step < min ? nil : current - step
+                @unknown default: break
+                }
+            }
+            .accessibilityAction {
+                if let spokenAmount { act(spokenAmount) }
+            }
+    }
+
+    /// The slider: a track filling up from the bottom to the finger, with the
+    /// smallest and largest amounts at its ends.
+    private var track: some View {
+        let filled = fraction ?? 0
+        return VStack(spacing: 4) {
+            Text(verbatim: "\(max)")
+                .font(.caption2.weight(.bold).monospacedDigit())
+                .foregroundStyle(.white)
+            ZStack(alignment: .bottom) {
+                Capsule().fill(Color.black.opacity(0.7))
+                Capsule()
+                    .fill(Color.green)
+                    .frame(height: Swift.max(Self.trackWidth - 16, (Self.trackHeight - 40) * filled))
+                    .opacity(fraction == nil ? 0 : 1)
+                    .padding(8)
+            }
+            .frame(width: Self.trackWidth)
+            .overlay(Capsule().strokeBorder(Color.white.opacity(0.6), lineWidth: 1.5))
+            Text(verbatim: "\(min)")
+                .font(.caption2.weight(.bold).monospacedDigit())
+                .foregroundStyle(.white)
+        }
+        .frame(height: Self.trackHeight)
+        .padding(.horizontal, 6)
+        .shadow(color: .black.opacity(0.4), radius: 6, y: 2)
+    }
+}
+
 /// Where the action buttons go, shared by `ActionBar` and `PreselectBar` so
 /// that when the turn comes each button appears just where the tentative
-/// one was: a row for the bet slider (kept even when there's none), then four
-/// equal slots, Fold, Check or Call, Bet or Raise, All-in, of one height.
+/// one was: four equal slots, Fold, Check or Call, Bet or Raise, All-in, of
+/// one height.
 enum ActionLayout {
     static let rowSpacing: CGFloat = 10
     static let spacing: CGFloat = 8
-    static let sliderHeight: CGFloat = 30
     /// Two lines of a button's text ("Raise to 100").
     static let labelHeight: CGFloat = 36
 
-    static var sliderSpace: some View { Color.clear.frame(height: sliderHeight) }
     static var emptySlot: some View { Color.clear.frame(maxWidth: .infinity, maxHeight: 1) }
 }
 
@@ -129,7 +241,6 @@ struct PreselectBar: View {
 
     var body: some View {
         VStack(spacing: ActionLayout.rowSpacing) {
-            ActionLayout.sliderSpace
             HStack(spacing: ActionLayout.spacing) {
                 option("Fold", .fold, tint: .red)
                 if toCall == 0 {
