@@ -2,11 +2,14 @@ import SwiftUI
 
 /// The signed-in home screen, on the casino background: the avatar and
 /// username (which open the account screen) at the top left, the chips at
-/// the top right, and the way into a test
-/// game near the bottom.
+/// the top right, the lobbies in the middle, and, for testers, the way into
+/// a test game near the bottom.
 struct HomeView: View {
     @Environment(AppModel.self) private var model
     @State private var path: [Route] = []
+    /// Whether the user can play test games: only accounts on staging's
+    /// tester list can (API §8.7, §8.8). Hidden until known.
+    @State private var isTester = false
 
     /// The screens pushed from here. Their destinations are all declared on
     /// the stack's root, where SwiftUI looks for them.
@@ -58,18 +61,24 @@ struct HomeView: View {
                 // Regular lobbies (staging only, for now).
                 HomeLobbies(isShowing: path.isEmpty) { path.append(.lobby(.regular, $0)) }
                 Spacer()
-                // In every build, TestFlight included. The test games guide (§1)
-                // says to leave test games out of release builds, so take this
-                // out or put it behind a flag before an App Store release.
-                NavigationLink(value: Route.testGame) {
-                    Text("Test game")
-                        .font(.title2.weight(.bold))
-                        .foregroundStyle(.black)
-                        .frame(maxWidth: 280, minHeight: 56)
-                        .background(Capsule().fill(Color(red: 1, green: 0.84, blue: 0.35)))
-                        .shadow(color: .black.opacity(0.4), radius: 6, y: 3)
+                // Only for testers, and only where the server has test games
+                // (staging), in every build, TestFlight included.
+                if isTester {
+                    NavigationLink(value: Route.testGame) {
+                        Text("Test game")
+                            .font(.title2.weight(.bold))
+                            .foregroundStyle(.black)
+                            .frame(maxWidth: 280, minHeight: 56)
+                            .background(Capsule().fill(Color(red: 1, green: 0.84, blue: 0.35)))
+                            .shadow(color: .black.opacity(0.4), radius: 6, y: 3)
+                    }
+                    .padding(.bottom, 40)
                 }
-                .padding(.bottom, 40)
+            }
+            // Asked again whenever the home screen shows, and for another account.
+            .task(id: "\(path.isEmpty) \(model.profile?.id ?? "")") {
+                guard path.isEmpty else { return }
+                await checkTester()
             }
             .padding()
             .appBackground()
@@ -97,6 +106,24 @@ struct HomeView: View {
         .onChange(of: model.sessionState) { _, state in
             if state != .signedIn { path.removeAll() }
         }
+    }
+
+    /// Lists the test game lobbies, which only testers may do: `403` for
+    /// anyone else, `404` where the server has no test games. Any other
+    /// failure (the network, say) leaves the button as it was.
+    private func checkTester() async {
+        #if DEBUG
+        if HomePreview.isLaunched {
+            isTester = true
+            return
+        }
+        #endif
+        do {
+            _ = try await model.client.lobbies(.test)
+            isTester = true
+        } catch let error as APIError where ["forbidden", "not_found"].contains(error.code) {
+            isTester = false
+        } catch {}
     }
 }
 
